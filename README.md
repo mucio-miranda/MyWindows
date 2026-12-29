@@ -1,41 +1,52 @@
 # MyWindows
 
-Widgets de vidro e personalização para o Windows 11, num app só. Feito com Tauri 2, Rust e TypeScript.
+Eu só queria dois widgets para a minha área de trabalho: um com o preço do bitcoin e outro mostrando quanto do meu limite do Claude eu já tinha gastado.
+
+Achei alguns prontos, mas cada um era um app separado, com uma cara diferente. Aí veio a pergunta perigosa: "e se eu fizesse o meu?"
+
+Este é o resultado: um projeto por diversão, sem nenhuma intenção comercial, para deixar o meu Windows com a minha cara. Se servir para deixar o seu com a sua, melhor ainda.
 
 ![Painel do MyWindows na seção de cursores](docs/cursores.png)
 
-## O que tem
+## O que ele já faz
 
-- **Widgets na área de trabalho:** ficam atrás das janelas. Cada um tem design, opções e material próprios, e dá para repetir o mesmo tipo.
-  - **Uso do Claude:** limites de 5 horas e da semana, e tokens do mês neste computador.
-  - **Criptomoedas:** preço ao vivo em real ou dólar, com gráfico de 24 horas.
-  - **Perguntar ao Claude:** pergunta rápida com pesquisa na web. O botão de expandir abre a conversa no terminal ou no app do Claude.
-- **Cursores:** estilos Vidro, Grafite e Neon, com volta aos cursores que você usava antes.
-- **Vidro de verdade:** refração, dispersão e desfoque calculados por shader sobre o papel de parede.
+- **Uso do Claude:** quanto já foi do limite de 5 horas e da semana, e os tokens do mês. Para eu parar de descobrir que acabou só quando acaba.
+- **Criptomoedas:** preço ao vivo, em real ou dólar. Olhar não faz subir, já testei.
+- **Perguntar ao Claude:** uma barrinha para perguntas rápidas. Se a conversa render, um botão abre a sessão completa.
+- **Cursores:** três estilos próprios, Vidro, Grafite e Neon. Dá para voltar aos antigos com um clique.
+
+Cada widget tem os próprios ajustes, e dá para ter vários do mesmo tipo.
 
 ![Widget Perguntar ao Claude](docs/perguntar.png)
 
-## Compilar
+## Por que tudo é de vidro
 
-Você precisa de Windows 11, [Node.js](https://nodejs.org), [Rust](https://rustup.rs) e das ferramentas C++ do Visual Studio Build Tools.
+Porque eu gosto. A inspiração é o material de vidro do iOS 27. Ele não é só um fundo borrado: um shader calcula a refração e a dispersão da luz sobre o seu papel de parede.
+
+## O que eu quero fazer depois
+
+- [ ] Papel de parede animado, com o vidro acompanhando o movimento
+- [ ] Mais widgets
+- [ ] Mais temas
+
+Sem prazo. É um projeto de diversão, lembra?
+
+## Quer rodar aí?
+
+Você precisa de Windows 11, [Node.js](https://nodejs.org), [Rust](https://rustup.rs) e das ferramentas C++ do Visual Studio Build Tools. Depois:
 
 ```
 npm install
 npx tauri build --no-bundle
 ```
 
-O programa sai em `src-tauri/target/release/mywindows.exe`. Para os testes, rode `cargo test` em `src-tauri` depois de compilar.
+O programa sai em `src-tauri/target/release/mywindows.exe`. Os widgets do Claude precisam do [Claude Code](https://code.claude.com) instalado e com login feito.
 
-Os widgets do Claude precisam do [Claude Code](https://code.claude.com) instalado e com login feito.
+Ele foi feito para o meu computador e testado só nele. Se algo quebrar no seu, abra uma issue e me conte.
 
-## Privacidade
+## Quer mexer?
 
-- Não há servidor próprio nem coleta de dados. As configurações ficam em `%APPDATA%\local.mywindows`.
-- O widget de uso lê o login do Claude Code e o envia só à Anthropic. Ele nunca é gravado pelo app nem chega à tela. O endereço consultado não é documentado e pode mudar.
-- As perguntas passam pelo Claude Code e contam no limite do seu plano. Dentro do widget, o Claude só pesquisa na web, sem acesso a arquivos ou comandos.
-- Os preços vêm da API pública da Binance.
-
-## Estender
+É Tauri 2, com Rust por baixo e TypeScript puro na tela.
 
 | Para criar | Onde |
 |---|---|
@@ -44,4 +55,11 @@ Os widgets do Claude precisam do [Claude Code](https://code.claude.com) instalad
 | Estilo de cursor | uma entrada em `styles`, em `src/cursors/index.ts` |
 | Seção do painel | uma entrada em `sections`, em `src/panel/index.ts` |
 
-Projeto independente, sem vínculo com Anthropic, Apple, Microsoft ou Binance.
+## Seus dados
+
+- Não coleto nada, e nem existe servidor para isso. Suas configurações ficam no seu PC, em `%APPDATA%\local.mywindows`.
+- O widget de uso lê o login do Claude Code e o envia só à Anthropic, para consultar o limite. Esse endereço não é documentado, então pode parar de funcionar um dia.
+- As perguntas ao Claude contam no limite do seu plano. Dentro do widget, ele só pesquisa na web, sem acesso aos seus arquivos.
+- Os preços vêm da API pública da Binance.
+
+Projeto pessoal, sem vínculo com Anthropic, Apple, Microsoft ou Binance.
