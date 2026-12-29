@@ -1,0 +1,28 @@
+[data-theme="glass"] {
+  --ink: 255 255 255;
+  --on-ink: #10131c;
+  --text: rgb(var(--ink));
+  --muted: rgb(var(--ink) / .74);
+  --track: rgb(var(--ink) / .2);
+  --line: rgb(var(--ink) / .14);
+  --fill: rgb(var(--ink) / .12);
+  --up: #5ef08a;
+  --down: #ff8f88;
+  --warn: #ffc14d;
+  --critical: #ff7a70;
+  --halo: 0 0 10px rgb(0 0 0 / .28), 0 1px 2px rgb(0 0 0 / .22);
+}
+/* Sobre fundo vivo, cor em texto pequeno some: a seta indica o sentido. */
+[data-theme="glass"][data-material="clear"] { --up: var(--text); --down: var(--text); --muted: rgb(var(--ink) / .84); }
+[data-theme="glass"][data-material="dark"] { --halo: none; }
+[data-theme="glass"][data-material="light"] {
+  --ink: 12 16 28;
+  --on-ink: #fff;
+  --muted: rgb(var(--ink) / .68);
+  --track: rgb(var(--ink) / .14);
+  --up: #0a7a35;
+  --down: #c0261c;
+  --warn: #a35a00;
+  --critical: #c0261c;
+  --halo: none;
+}
