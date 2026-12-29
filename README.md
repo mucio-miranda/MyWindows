@@ -4,11 +4,13 @@ Widgets, ilha, barra de tarefas e fundo animado para o Windows 11, com o mesmo m
 
 Projeto pessoal, sem fins comerciais.
 
+![Widgets, ilha e barra de tarefas sobre o fundo de chuva](docs/widgets.jpg)
+
 ## Recursos
 
 ### Ilha
 
-![A ilha em cápsula, encaixada no topo de um navegador e quadrada](docs/ilha.png)
+![A ilha em cápsula, encaixada no topo de um navegador e quadrada](docs/ilha.jpg)
 
 Uma peça de vidro com relógio, som, Spotify, apps, notificações, clima, Wi-Fi e uso do computador. Cada botão abre uma folha própria.
 
@@ -20,7 +22,7 @@ Uma peça de vidro com relógio, som, Spotify, apps, notificações, clima, Wi-F
 
 ### Barra de tarefas
 
-![A barra de tarefas com o mouse em cima de um ícone](docs/barra.png)
+![A barra de tarefas com o mouse em cima de um ícone](docs/barra.jpg)
 
 Substitui a do Windows, com uma barra em cada monitor.
 
@@ -31,15 +33,17 @@ Substitui a do Windows, com uma barra em cada monitor.
 
 ### Widgets
 
+A coleção é aberta: novos widgets entram aos poucos, conforme a vontade.
+
 - **Uso do Claude:** consumo do limite de 5 horas e da semana, e tokens do mês.
 - **Criptomoedas:** preço ao vivo, em real ou dólar.
 - **Pergunte ao Claude:** campo para perguntas rápidas, com um botão que abre a sessão completa.
 - **Clima:** agora, próximas horas e a semana, com o fundo da cor do céu da cidade.
 - **Relógio:** de ponteiros ou digital, com fuso de outras cidades.
 
-Cada widget tem os próprios ajustes, e dá para ter vários do mesmo tipo.
+Cada widget tem os próprios ajustes, a maioria em mais de um formato, e dá para ter vários do mesmo tipo. Um widget novo é um arquivo em `src/widgets` e uma linha no índice.
 
-![Widget Perguntar ao Claude](docs/perguntar.png)
+![Widgets em formatos menores e a ilha quadrada sobre um fundo neon](docs/widgets-neon.jpg)
 
 ### Personalização
 
@@ -118,6 +122,6 @@ Estes itens não estão no repositório. O app os baixa da página de cada autor
 - O desenho da lixeira vem do [WinMac](https://github.com/Asteski/WinMac), de Asteski.
 - O fundo de chuva é o [Rainy Window](https://github.com/rocksdanister/rain), de rocksdanister, sobre o Heartfelt, de Martijn Steinrucken.
 
-As fotos de cidade são do [Unsplash](https://unsplash.com), de Himmel S, Valentin Beauvais, Steven Li, Nat e Natalya Letunova.
+As fotos de cidade são do [Unsplash](https://unsplash.com), de Himmel S, Valentin Beauvais, Steven Li, Nat e Natalya Letunova. O papel de parede azul das imagens da ilha e da barra é o padrão do Windows 11, da Microsoft.
 
 Sem vínculo com Anthropic, Apple, Microsoft, Binance ou Windhawk. Os mods são dos seus autores.

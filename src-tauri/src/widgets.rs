@@ -19,6 +19,9 @@ pub fn floats(label: &str) -> bool {
 
 /// Deixa as janelas abertas iguais à configuração.
 pub fn sync(app: &AppHandle) {
+    // O vigia também passa por aqui; dois ao mesmo tempo criariam a mesma janela em dobro.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let widgets = app.state::<App>().config.lock().unwrap().widgets.clone();
     for (label, window) in app.webview_windows() {
         let id = label.strip_prefix(EDIT).unwrap_or(&label);
