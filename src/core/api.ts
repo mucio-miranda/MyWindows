@@ -12,6 +12,7 @@ export interface Config {
   agent: { model: string; place: string }
   island: { enabled: boolean; design: string; mode: string; items: string[]; material?: string | null; city: City | null; win_key: boolean; seen: number; cleared: number }
   live: { scene: string; image: string; amount: number; lightning: boolean }
+  rest: boolean
   dock: { enabled: boolean; pins: string[] | null; size: number; zoom: number; hide: string; material?: string | null }
 }
 export interface City { name: string; lat: number; lon: number }

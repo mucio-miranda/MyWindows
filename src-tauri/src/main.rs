@@ -8,6 +8,7 @@ mod claude;
 mod config;
 mod cursors;
 mod dock;
+mod game;
 mod island;
 mod live;
 mod mods;
@@ -225,6 +226,7 @@ fn main() {
             dock::start(handle.clone());
             live::start(handle.clone());
             trash::start(handle.clone());
+            game::start(handle.clone());
             claude::start(handle.clone());
             thread::spawn(move || watch(handle));
             Ok(())

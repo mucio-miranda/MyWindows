@@ -1,6 +1,6 @@
 //! A barra do MyWindows: uma cápsula de vidro com os apps fixados e os abertos, no lugar da barra do Windows.
 //! Esta parte sabe quais janelas existem e o que fazer com elas; o desenho fica em `src/dock`.
-use crate::{apps, config, island, spot::{self, Monitor}, system, tray, widgets, App};
+use crate::{game, apps, config, island, spot::{self, Monitor}, system, tray, widgets, App};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{collections::{BTreeMap, HashMap}, mem::size_of, sync::{atomic::{AtomicBool, Ordering}, Mutex}, thread, time::Duration};
@@ -283,6 +283,7 @@ pub fn start(app: AppHandle) {
         let (mut owners, mut turn, mut ready, mut stands) = (HashMap::new(), 0u32, false, Vec::new());
         loop {
             thread::sleep(Duration::from_millis(50));
+            if game::on() { thread::sleep(Duration::from_millis(150)) }
             let on = settings(&app).enabled;
             if !on { close(&app, 0) }
             let Some(main) = app.get_webview_window(DOCK).filter(|_| on) else { tray::sync(false); ready = false; stands.clear(); thread::sleep(Duration::from_millis(250)); continue };
@@ -303,6 +304,7 @@ pub fn start(app: AppHandle) {
             if unsafe { GetCursorPos(&mut p) }.is_err() { continue }
             for (n, m) in screens.into_iter().enumerate() {
                 let name = label(n);
+                if game::asleep(&name) { continue }
                 let Some(window) = app.get_webview_window(&name) else { continue };
                 if changed || turn % 10 == 0 { settle(&window, m) }
                 watch(&window, &name, m, p, turn % 4 == 0);

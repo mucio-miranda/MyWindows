@@ -1,6 +1,6 @@
 //! Fundos animados. Cada um é um projeto de outra pessoa, baixado da fonte dela para a pasta de dados do app,
 //! nunca guardado neste repositório. A biblioteca entende os fundos web feitos para o Lively Wallpaper.
-use crate::{config, wallpaper::{self, Screen}, App};
+use crate::{game, config, wallpaper::{self, Screen}, App};
 use serde::Serialize;
 use std::{collections::HashMap, fs, io::Read, os::windows::process::CommandExt, path::{Path, PathBuf}, process::Command, sync::{atomic::{AtomicBool, Ordering}, Mutex}, thread, time::Duration};
 use tauri::{http::{Request, Response}, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -320,6 +320,8 @@ pub fn start(app: AppHandle) {
                 let (Ok(p), Ok(s)) = (w.outer_position(), w.outer_size()) else { continue };
                 let mut c = Cover { place: RECT { left: p.x, top: p.y, right: p.x + s.width as i32, bottom: p.y + s.height as i32 }, full: false };
                 let _ = unsafe { EnumWindows(Some(covers), LPARAM(&mut c as *mut _ as isize)) };
+                // Com um jogo em um monitor, o fundo do outro continua à vista, mas parado.
+                c.full |= game::on();
                 if resting.insert(label, c.full) != Some(c.full) { let _ = w.eval(format!("window.__rest && window.__rest({})", c.full)); }
             }
         }

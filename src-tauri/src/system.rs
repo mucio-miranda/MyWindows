@@ -1,5 +1,5 @@
 //! O que a ilha mostra do computador: volume, mídia, placa de vídeo e clima.
-use crate::{apps, config::City, dock, island::{self, set}, notes, spotify, App};
+use crate::{game, apps, config::City, dock, island::{self, set}, notes, spotify, App};
 use serde_json::{json, Value};
 use std::{mem::size_of, net::ToSocketAddrs, sync::OnceLock, thread, time::{Duration, Instant}};
 use tauri::{AppHandle, Manager, WebviewWindow};
@@ -435,7 +435,7 @@ pub fn start(app: AppHandle) {
                 if island::sheet().is_some_and(|s| Some(s) != open) { break }
             }
             let c = app.state::<App>().config.lock().unwrap().island.clone();
-            if !c.enabled { continue }
+            if !c.enabled || game::asleep(island::ISLAND) { continue }
             let on = |item: &str| c.items.iter().any(|i| i == item);
             // Cada folha só é alimentada enquanto está aberta.
             let sheet = island::sheet();

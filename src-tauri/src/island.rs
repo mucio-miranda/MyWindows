@@ -1,6 +1,6 @@
 //! A ilha no topo da tela: uma cápsula de vidro com o mascote do Claude e alguns atalhos,
 //! e a conversa que abre embaixo dela. Recolhe para só o mascote quando um app chega perto.
-use crate::{dock, notch::{self, Fit}, spot, system, widgets, App};
+use crate::{game, dock, notch::{self, Fit}, spot, system, widgets, App};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{sync::{atomic::{AtomicBool, Ordering}, Mutex, OnceLock}, thread, time::{Duration, Instant}};
@@ -298,6 +298,14 @@ fn meet(a: &RECT, b: &RECT) -> bool {
     a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 }
 
+/// Peças do próprio Windows: área de trabalho, barra, menu iniciar e troca de janelas.
+pub fn shell(hwnd: HWND) -> bool {
+    let mut name = [0u16; 64];
+    let n = unsafe { GetClassNameW(hwnd, &mut name) } as usize;
+    ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow"]
+        .contains(&String::from_utf16_lossy(&name[..n]).as_str())
+}
+
 /// Só conta janela de app de verdade: nem as nossas, nem a área de trabalho, a barra, camadas e avisos.
 unsafe extern "system" fn each(hwnd: HWND, search: LPARAM) -> BOOL {
     let s = &mut *(search.0 as *mut Search);
@@ -307,10 +315,7 @@ unsafe extern "system" fn each(hwnd: HWND, search: LPARAM) -> BOOL {
     GetWindowThreadProcessId(hwnd, Some(&mut pid));
     let layer = (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT).0 as isize;
     if pid == GetCurrentProcessId() || GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & layer != 0 { return next }
-    let mut name = [0u16; 64];
-    let n = GetClassNameW(hwnd, &mut name) as usize;
-    if ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow"]
-        .contains(&String::from_utf16_lossy(&name[..n]).as_str()) { return next }
+    if shell(hwnd) { return next }
     let mut cloaked = 0u32;
     let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut _ as _, 4);
     let mut r = RECT::default();
@@ -390,6 +395,7 @@ pub fn start(app: AppHandle) {
         let (mut known, mut screens, mut side) = (None, Vec::new(), square(&app));
         loop {
             thread::sleep(Duration::from_millis(50));
+            if game::asleep(ISLAND) { thread::sleep(Duration::from_millis(200)); continue }
             let window = if enabled(&app) { app.get_webview_window(ISLAND) } else { None };
             // Sem a primeira forma, a tela da ilha ainda está carregando.
             let (Some(window), Some(shape)) = (window, *SHAPE.lock().unwrap()) else { shown = false; known = None; continue };

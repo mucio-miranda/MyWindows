@@ -15,6 +15,8 @@ pub struct Config {
     pub island: Island,
     pub dock: Dock,
     pub live: Live,
+    /// Com um app em tela cheia, para os fundos animados e o que está coberto.
+    pub rest: bool,
 }
 
 /// A conversa que abre pelo mascote da ilha.
@@ -148,6 +150,7 @@ impl Default for Config {
             island: Island::default(),
             dock: Dock::default(),
             live: Live::default(),
+            rest: true,
         }
     }
 }

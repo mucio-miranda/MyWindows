@@ -214,11 +214,12 @@ async function follow() {
   while (true) {
     const live = !!state.covered && !state.full && !blind
     if (!live) {
-      if (!onWall || fresh) {
+      // Em tela cheia a ilha está escondida: só espera. Sem isso, carregava o papel de parede sem parar.
+      if (!state.full && (!onWall || fresh)) {
         onWall = true
         fresh = false
         const wall = await loadBackdrops(frost)
-        if (state.covered && !blind) { fresh = true; continue }
+        if (state.covered && !state.full && !blind) { fresh = true; continue }
         glass.setBackdrops(wall)
         place()
       }

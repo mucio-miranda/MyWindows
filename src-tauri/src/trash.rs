@@ -1,5 +1,5 @@
 //! A lixeira na barra. O desenho é o do Mac, baixado do projeto WinMac para a pasta de dados, nunca guardado neste repositório.
-use crate::{dock::{mine, DOCK}, live};
+use crate::{game, dock::{mine, DOCK}, live};
 use std::{fs, path::PathBuf, sync::Mutex, thread, time::{Duration, Instant, SystemTime}};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use windows::{
@@ -30,7 +30,7 @@ pub fn start(app: AppHandle) {
         let (mut last, mut seen, mut then) = (-1, Vec::new(), Instant::now());
         loop {
             thread::sleep(Duration::from_millis(700));
-            if app.get_webview_window(DOCK).is_none() { last = -1; continue }
+            if app.get_webview_window(DOCK).is_none() || game::asleep(DOCK) { last = -1; continue }
             let now = stamp();
             if last >= 0 && now == seen && then.elapsed() < Duration::from_secs(60) { continue }
             (seen, then) = (now, Instant::now());
