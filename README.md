@@ -13,6 +13,7 @@ Este é o resultado: um projeto por diversão, sem nenhuma intenção comercial,
 - **Uso do Claude:** quanto já foi do limite de 5 horas e da semana, e os tokens do mês. Para eu parar de descobrir que acabou só quando acaba.
 - **Criptomoedas:** preço ao vivo, em real ou dólar. Olhar não faz subir, já testei.
 - **Perguntar ao Claude:** uma barrinha para perguntas rápidas. Se a conversa render, um botão abre a sessão completa.
+- **Relógio:** de ponteiros ou digital, com fuso de outras cidades. Sim, o Windows já tem um. Este é mais bonito.
 - **Cursores:** três estilos próprios, Vidro, Grafite e Neon. Dá para voltar aos antigos com um clique.
 
 Cada widget tem os próprios ajustes, e dá para ter vários do mesmo tipo.

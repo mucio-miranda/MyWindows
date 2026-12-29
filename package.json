@@ -1,7 +1,7 @@
 {
   "name": "mywindows",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "scripts": { "dev": "vite", "build": "tsc --noEmit && vite build", "tauri": "tauri" },
   "dependencies": { "@tauri-apps/api": "^2.13.0" },

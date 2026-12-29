@@ -1,6 +1,7 @@
 import type { Options } from '../core/api'
 import { ask } from './ask'
 import { claude } from './claude'
+import { relogio } from './clock'
 import { crypto } from './crypto'
 
 export interface Design { name: string; size: (o: Options) => [number, number] }
@@ -22,6 +23,6 @@ export interface Widget {
 }
 
 /** Tipos disponíveis. Um widget novo é um arquivo nesta pasta e uma linha aqui. */
-export const kinds: Record<string, Widget> = { ask, claude, crypto }
+export const kinds: Record<string, Widget> = { relogio, ask, claude, crypto }
 
 export const designOf = (widget: Widget, design: string) => design in widget.designs ? design : Object.keys(widget.designs)[0]
