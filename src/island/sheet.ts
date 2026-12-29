@@ -8,7 +8,7 @@ import { startOrder } from '../panel/order'
 import { condition, picture } from '../widgets/weather'
 import { COG, icon, SPEAKER, type Data } from './items'
 
-interface State extends Data { sheet?: string | null; mic?: boolean | null; wifi?: boolean | null; bluetooth?: boolean | null; brightness?: number | null; cpu?: number | null; memory?: number | null; dark?: boolean | null; outputs?: { id: string; name: string; on: boolean }[] | null; networks?: { name: string; signal: number; on: boolean; known: boolean }[] | null }
+interface State extends Data { sheet?: string | null; mic?: boolean | null; wifi?: boolean | null; bluetooth?: boolean | null; brightness?: number | null; cpu?: number | null; memory?: number | null; dark?: boolean | null; outputs?: { id: string; name: string; on: boolean }[] | null; inputs?: State['outputs']; networks?: { name: string; signal: number; on: boolean; known: boolean }[] | null }
 interface Entry { id: string; name: string }
 interface Note { id: number; app: string; name: string; title: string; body: string; at: number }
 
@@ -31,10 +31,13 @@ const SWITCHES: Record<'wifi' | 'bluetooth' | 'mic' | 'dark', [string, string]> 
 const slider = (name: string, label: string, body: string) => `<label class="slide">${icon(body)}<input type="range" min="0" max="100" data-slide="${name}" aria-label="${label}"><span class="num" data-text="${name}"></span></label>`
 
 const volume = () => slider('volume', 'Volume', '<path d="M2.5 6.2v3.6h2.3L8 12.6V3.4L4.8 6.2zM10.3 6.2a2.6 2.6 0 0 1 0 3.6M12.2 4.4a5.2 5.2 0 0 1 0 7.2"/>')
-function outputs() {
-  const outs = state.outputs ?? []
-  return outs.length > 1 ? `<section><h2>Saída de som</h2><div class="choices">${outs.map(o => `<button data-action="output" data-value="${escape(o.id)}" aria-pressed="${o.on}" title="${escape(o.name)}">${escape(o.name.replace(/ \(.*/, ''))}</button>`).join('')}</div></section>` : ''
+function devices(title: string, all: State['outputs']) {
+  const list = all ?? [], short = (n: string) => n.replace(/ \(.*/, '')
+  // Dois aparelhos com o mesmo nome só se distinguem pela placa, entre parênteses.
+  const label = (n: string) => list.filter(o => short(o.name) === short(n)).length > 1 ? n : short(n)
+  return list.length > 1 ? `<section><h2>${title}</h2><div class="choices">${list.map(o => `<button data-action="output" data-value="${escape(o.id)}" aria-pressed="${o.on}" title="${escape(o.name)}">${escape(label(o.name))}</button>`).join('')}</div></section>` : ''
 }
+const outputs = () => devices('Saída de som', state.outputs) + devices('Microfone', state.inputs)
 
 const sound = () => `${head('Som', round('act', 'mute', state.volume?.muted ? 'Ligar o som' : 'Silenciar', state.volume?.muted ? `${SPEAKER}<path d="M11 6.2l3 3.6M14 6.2l-3 3.6"/>` : `${SPEAKER}<path d="M10.3 6.2a2.6 2.6 0 0 1 0 3.6"/>`))}
     <div class="box${state.volume?.muted ? ' stale' : ''}">${volume()}</div>${outputs()}

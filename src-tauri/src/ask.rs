@@ -1,5 +1,5 @@
 //! Pergunta rápida: conversa com o Claude Code instalado, usando o login que ele já tem.
-use crate::{island, App};
+use crate::{agent, island, App};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -14,9 +14,6 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 const NO_WINDOW: u32 = 0x0800_0000;
-/// Só para o avatar: ele tem corpo, e as perguntas podem vir faladas.
-const AVATAR_STYLE: &str = " Você aparece como um avatar pequeno no topo da tela, e a pessoa pode falar com você: \
-se uma palavra parecer erro de transcrição, entenda pelo contexto.";
 const STYLE: &str = "Você está respondendo num widget pequeno na área de trabalho. Seja curto e direto, no idioma da pergunta. \
 Pode usar negrito, listas e código; não use títulos nem tabelas. Só pesquise na web quando a resposta depender de algo atual.";
 
@@ -56,7 +53,7 @@ fn command(program: PathBuf) -> Result<Command, String> {
     Ok(c)
 }
 
-fn is_session(id: &str) -> bool {
+pub fn is_session(id: &str) -> bool {
     id.len() == 36 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
@@ -73,6 +70,7 @@ enum Step {
     Session(String),
     Text(String),
     Search,
+    Act,
     End(Option<String>),
 }
 
@@ -88,6 +86,7 @@ fn read(line: &str) -> Option<Step> {
             let block = e["content_block"]["type"].as_str()?;
             // Texto novo depois de uma pesquisa começa em outro parágrafo.
             match block {
+                "tool_use" if e["content_block"]["name"].as_str().is_some_and(|n| n.starts_with(agent::TOOLS)) => Some(Step::Act),
                 "tool_use" | "server_tool_use" => Some(Step::Search),
                 "text" => Some(Step::Text("\n\n".into())),
                 _ => None,
@@ -120,11 +119,17 @@ pub async fn ask(window: WebviewWindow, text: String, model: String) -> Result<(
             return Err("O Claude ainda está respondendo.".into());
         }
         let mut c = command(program()?)?;
-        // Só pesquisa na web: sem arquivos, comandos, hooks ou conectores.
-        let style = if label == island::AGENT { format!("{STYLE}{AVATAR_STYLE}") } else { STYLE.into() };
-        c.args(["-p", "--safe-mode", "--strict-mcp-config", "--tools", "WebSearch", "--allowedTools", "WebSearch"])
-            .args(["--permission-prompts", "none", "--system-prompt-snapshot", "off", "--effort", "low", "--model", &model])
-            .args(["--output-format", "stream-json", "--include-partial-messages", "--verbose", "--append-system-prompt", &style]);
+        // Só pesquisa na web: sem arquivos, comandos, hooks ou conectores. O agente da ilha tem ainda as ferramentas dele.
+        c.args(["-p", "--strict-mcp-config", "--tools", "WebSearch"]);
+        if label == island::AGENT {
+            let [who, tools] = agent::prepare(&app, STYLE).ok_or("Não consegui preparar o Sherex.")?;
+            c.current_dir(who.parent().unwrap()).args(["--setting-sources", "", "--disable-slash-commands", "--allowedTools", "WebSearch", agent::TOOLS]);
+            c.arg("--append-system-prompt-file").arg(who).arg("--mcp-config").arg(tools);
+        } else {
+            c.args(["--safe-mode", "--allowedTools", "WebSearch", "--append-system-prompt", STYLE]);
+        }
+        c.args(["--permission-prompts", "none", "--system-prompt-snapshot", "off", "--effort", "low", "--model", &model])
+            .args(["--output-format", "stream-json", "--include-partial-messages", "--verbose"]);
         if let Some(id) = &talk.session {
             c.args(["--resume", id]);
         }
@@ -152,6 +157,7 @@ pub async fn ask(window: WebviewWindow, text: String, model: String) -> Result<(
                 }
                 Step::Text(t) => send(&app, &label, json!({ "type": "text", "text": t })),
                 Step::Search => send(&app, &label, json!({ "type": "search" })),
+                Step::Act => send(&app, &label, json!({ "type": "act" })),
                 Step::End(e) => end = Some(e),
             }
         }
@@ -223,6 +229,12 @@ pub async fn ask_open(window: WebviewWindow, desktop: bool) -> Result<(), String
         }
         talk.session.clone().ok_or("Ainda não há conversa.")?
     };
+    if label == island::AGENT && !desktop {
+        let dir = agent::folder(window.app_handle()).ok_or("pasta do Sherex não encontrada")?;
+        agent::terminal("Sherex", &dir, &["--resume", &session])?;
+        forget(window.app_handle(), &label);
+        return Ok(());
+    }
     // "start" abre uma janela no terminal padrão. O app do Claude também exige um terminal, que se fecha sozinho.
     let (size, extra) = if desktop { ("/min ", " --desktop") } else { ("", "") };
     command("cmd.exe".into())?
@@ -260,6 +272,7 @@ mod tests {
         assert_eq!(read(r#"{"type":"system","subtype":"init","session_id":"x & calc"}"#), None);
         assert_eq!(read(r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"oi"}}}"#), Some(Step::Text("oi".into())));
         assert_eq!(read(r#"{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use"}}}"#), Some(Step::Search));
+        assert_eq!(read(r#"{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use","name":"mcp__sherex__abrir_app"}}}"#), Some(Step::Act));
         assert_eq!(read(r#"{"type":"result","subtype":"success","is_error":false,"result":"oi"}"#), Some(Step::End(None)));
         assert_eq!(read(r#"{"type":"result","subtype":"success","is_error":true,"result":"limite"}"#), Some(Step::End(Some("limite".into()))));
         assert_eq!(read("lixo"), None);

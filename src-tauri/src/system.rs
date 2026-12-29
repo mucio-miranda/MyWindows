@@ -17,7 +17,7 @@ use windows::{
         System::Com::STGM_READ,
         UI::WindowsAndMessaging::{SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE},
         Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTOPRIMARY},
-        Media::Audio::{eCapture, eCommunications, eConsole, eMultimedia, eRender, ERole, DEVICE_STATE_ACTIVE, Endpoints::IAudioEndpointVolume, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator},
+        Media::Audio::{eCapture, eCommunications, eConsole, eMultimedia, eRender, EDataFlow, ERole, DEVICE_STATE_ACTIVE, Endpoints::IAudioEndpointVolume, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator},
         System::{
             Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED},
             Performance::{PdhAddEnglishCounterW, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY},
@@ -41,6 +41,14 @@ fn microphone() -> Result<IAudioEndpointVolume> {
         let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
         all.GetDefaultAudioEndpoint(eCapture, eMultimedia)?.Activate(CLSCTX_ALL, None)
     }
+}
+
+pub fn muted() -> bool { microphone().and_then(|m| unsafe { m.GetMute() }).is_ok_and(|m| m.as_bool()) }
+
+pub fn unmute(app: &AppHandle) -> bool {
+    let done = microphone().and_then(|m| unsafe { m.SetMute(false, std::ptr::null()) }).is_ok();
+    mic(app);
+    done && !muted()
 }
 
 fn mic(app: &AppHandle) {
@@ -228,12 +236,13 @@ fn flip_dark() {
     unsafe { SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(w!("ImmersiveColorSet").as_ptr() as isize), SMTO_ABORTIFHUNG, 200, None) };
 }
 
-fn outputs() -> Result<Value> {
+/// Aparelhos ligados de um lado: por onde o som sai ou por onde entra.
+fn devices(flow: EDataFlow) -> Result<Value> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        let current = all.GetDefaultAudioEndpoint(eRender, eMultimedia)?.GetId()?.to_string().unwrap_or_default();
-        let found = all.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+        let current = all.GetDefaultAudioEndpoint(flow, eMultimedia)?.GetId()?.to_string().unwrap_or_default();
+        let found = all.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)?;
         let mut list = Vec::new();
         for i in 0..found.GetCount()? {
             let d = found.Item(i)?;
@@ -262,17 +271,23 @@ unsafe trait IPolicyConfig: IUnknown {
     fn set_default(&self, id: PCWSTR, role: ERole) -> HRESULT;
 }
 
+fn sides(app: &AppHandle) {
+    for (name, flow) in [("outputs", eRender), ("inputs", eCapture)] { set(app, name, devices(flow).unwrap_or(Value::Null)) }
+}
+
+/// Troca a saída de som ou o microfone, conforme o aparelho escolhido.
 #[tauri::command]
 pub async fn pick_output(window: WebviewWindow, id: String) -> std::result::Result<(), String> {
     if window.label() != island::SHEET { return Err("indisponível nesta janela".into()) }
-    let known = outputs().map_err(|e| e.message())?.as_array().is_some_and(|l| l.iter().any(|o| o["id"] == json!(id)));
-    if !known { return Err("saída de som desconhecida".into()) }
+    let known = [eRender, eCapture].into_iter().any(|f| devices(f).is_ok_and(|l| l.as_array().is_some_and(|l| l.iter().any(|o| o["id"] == json!(id)))));
+    if !known { return Err("aparelho de som desconhecido".into()) }
     unsafe {
         let policy: IPolicyConfig = CoCreateInstance(&GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9), None, CLSCTX_ALL).map_err(|e| e.message())?;
         let wide = HSTRING::from(id);
         for role in [eConsole, eMultimedia, eCommunications] { policy.set_default(PCWSTR(wide.as_ptr()), role).ok().map_err(|e| e.message())? }
     }
-    set(window.app_handle(), "outputs", outputs().unwrap_or(Value::Null));
+    sides(window.app_handle());
+    mic(window.app_handle());
     volume(window.app_handle());
     Ok(())
 }
@@ -445,7 +460,7 @@ pub fn start(app: AppHandle) {
             if controls && (opened || turn % 3 == 0) { mic(&app); radios(&app); }
             if controls && opened {
                 set(&app, "dark", json!(dark()));
-                set(&app, "outputs", outputs().unwrap_or(Value::Null));
+                sides(&app);
                 set(&app, "brightness", json!(brightness()));
             }
             if open.as_deref() == Some("wifi") && (opened || turn % 5 == 0) { set(&app, "networks", networks()) }
@@ -497,7 +512,7 @@ mod tests {
         thread::sleep(Duration::from_millis(1100));
         println!("gpu {:?}", gpu.read().unwrap());
         println!("microfone {:?} wifi {:?} bluetooth {:?} brilho {:?} memória {:?} cpu {:?}", microphone().is_ok(), radio(RadioKind::WiFi).is_ok(), radio(RadioKind::Bluetooth).is_ok(), brightness(), memory(), times().is_some());
-        println!("saídas {:?} redes {:?} escuro {}", outputs().unwrap().as_array().map(|l| l.len()), networks().as_array().map(|l| l.len()), dark());
+        println!("saídas {:?} redes {:?} escuro {}", devices(eRender).unwrap().as_array().map(|l| l.len()), networks().as_array().map(|l| l.len()), dark());
         println!("clima {:?}", weather(&City { name: "teste".into(), lat: 0.0, lon: 0.0 }).unwrap());
     }
 }

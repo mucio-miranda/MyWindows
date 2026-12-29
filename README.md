@@ -18,7 +18,13 @@ Uma peça de vidro com relógio, som, Spotify, apps, notificações, clima, Wi-F
 - **Encaixe em apps:** com um app maximizado, ela ocupa o trecho livre da barra de título, sem cobrir abas nem botões. Com pouco espaço, encolhe até sobrar só o mascote.
 - **Posição:** arraste por qualquer ponto, até para outro monitor. A ordem dos itens fica nos ajustes, numa lista de arrastar.
 - **Spotify:** volume próprio e um botão para salvar a música.
-- **Mascote:** segue o mouse com os olhos e abre uma conversa com o Claude, por texto ou por voz (Ctrl+Shift+Espaço).
+- **Mascote:** segue o mouse com os olhos e abre a conversa com o Sherex, por texto ou por voz (Ctrl+Shift+Espaço).
+
+### Sherex
+
+O agente da ilha, movido pelo Claude Code instalado no computador. Ele reabre as sessões do Claude Code que estavam abertas ao desligar, abre projetos no terminal, abre apps e guarda lembranças. As sessões abrem em abas do [Warp](https://www.warp.dev) ou, sem ele, no terminal padrão.
+
+O que ele conhece fica em `%APPDATA%\local.mywindows\sherex`: `projetos.json` tem os projetos (na primeira vez, as pastas de Documentos com git ou Claude Code), `sobre.md` é um texto livre sobre você e `memoria.md` guarda as lembranças.
 
 ### Barra de tarefas
 
@@ -94,6 +100,7 @@ Rust no sistema e TypeScript sem framework na interface.
 | Para criar | Onde |
 |---|---|
 | Widget | um arquivo em `src/widgets` e uma linha em `src/widgets/index.ts` |
+| Ferramenta do Sherex | uma entrada em `tools` e outra em `call`, em `src-tauri/src/agent.rs` |
 | Item da ilha | uma entrada em `src/island/items.ts` e, se abrir algo, uma folha em `src/island/sheet.ts` |
 | Fundo animado | uma entrada em `SCENES`, em `src-tauri/src/live.rs` |
 | Tema | uma entrada em `src/themes/index.ts` e um CSS |
@@ -105,6 +112,7 @@ Rust no sistema e TypeScript sem framework na interface.
 - Nenhum dado é coletado, e o projeto não tem servidor. As configurações ficam no computador, em `%APPDATA%\local.mywindows`.
 - O widget de uso lê o login do Claude Code e o envia só à Anthropic, para consultar o limite. Esse endereço não é documentado e pode deixar de funcionar.
 - As perguntas ao Claude contam no limite do seu plano. Dentro do widget, ele só pesquisa na web, sem acesso aos seus arquivos.
+- O Sherex não lê seus arquivos nem roda comandos livres: só usa as ferramentas dele. A cada pergunta, o Claude recebe os nomes e as pastas dos projetos, o `sobre.md` e a memória e, quando você pede, os títulos das sessões.
 - O áudio da voz é transcrito no computador e descartado. Só o texto da pergunta vai para o Claude.
 - A ilha lê as notificações do banco local do Windows, só para mostrar. Do teclado, ela repara apenas na tecla Windows apertada sozinha, e dá para desligar isso.
 - Para a bandeja, a barra recebe os ícones que os programas mandam ao Windows e os repassa a ele. Para salvar uma música, ela lê o nome do botão de salvar na janela do Spotify. Nada disso sai do computador.

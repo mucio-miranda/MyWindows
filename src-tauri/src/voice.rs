@@ -1,6 +1,6 @@
 //! Voz para texto. O microfone é lido só enquanto a pessoa fala com o Claude, o áudio fica
 //! na memória e a transcrição é feita pelo Whisper instalado neste computador.
-use crate::{ask, island};
+use crate::{agent, ask, island, system};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -31,7 +31,11 @@ use windows::Win32::{
 const RATE: u32 = 16_000;
 /// Amostras por bloco: 50 ms.
 const BLOCK: usize = 800;
+/// Falas até aqui, 12 s, cabem com folga em meia janela do Whisper.
+const SHORT: usize = RATE as usize * 12;
 const NO_WINDOW: u32 = 0x0800_0000;
+/// A tela reconhece esta frase e oferece ligar.
+const MUTED: &str = "O microfone está mudo no Windows. Toque nele de novo para ligar.";
 const LISTEN: u8 = 0;
 const FINISH: u8 = 1;
 const CANCEL: u8 = 2;
@@ -214,7 +218,7 @@ fn clean(text: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn transcribe(port: u16, sound: &[i16]) -> Result<String, String> {
+fn transcribe(port: u16, sound: &[i16], words: &str) -> Result<String, String> {
     let started = Instant::now();
     // A porta só abre quando o modelo termina de carregar.
     while TcpStream::connect(("127.0.0.1", port)).is_err() {
@@ -223,7 +227,10 @@ fn transcribe(port: u16, sound: &[i16]) -> Result<String, String> {
     }
     const EDGE: &str = "mywindows-7f3a9c";
     let mut body = Vec::new();
-    for (name, value) in [("response_format", "json"), ("temperature", "0"), ("prompt", "Conversa com o Claude.")] {
+    let mut fields = vec![("response_format", "json"), ("temperature", "0"), ("prompt", words)];
+    // O Whisper sempre analisa 30 s. Numa fala curta, metade basta e leva metade do tempo.
+    if sound.len() < SHORT { fields.push(("audio_ctx", "768")) }
+    for (name, value) in fields {
         body.extend(format!("--{EDGE}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").bytes());
     }
     body.extend(format!("--{EDGE}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"fala.wav\"\r\nContent-Type: audio/wav\r\n\r\n").bytes());
@@ -243,10 +250,12 @@ fn transcribe(port: u16, sound: &[i16]) -> Result<String, String> {
 
 /// Ouve até a pessoa parar de falar e devolve o texto para a janela que pediu.
 #[tauri::command]
-pub async fn voice_start(window: WebviewWindow) -> Result<(), String> {
+pub async fn voice_start(window: WebviewWindow, unmute: bool) -> Result<(), String> {
     let label = ask::check(&window)?;
     let app = window.app_handle().clone();
     let s = setup(&app).ok_or("A voz ainda não foi configurada neste computador.")?;
+    // Quem deixou mudo pode ter feito de propósito: só religa quando a pessoa pede de novo.
+    if system::muted() && !(unmute && system::unmute(&app)) { return Err(MUTED.into()) }
     let order = Arc::new(AtomicU8::new(LISTEN));
     {
         let voice = app.state::<Voice>();
@@ -267,7 +276,7 @@ pub async fn voice_start(window: WebviewWindow) -> Result<(), String> {
             let Some(sound) = sound else { return Ok(None) };
             tell(json!({ "wait": true }));
             island::mood(&app, &label, "thinking");
-            let text = transcribe(port, &sound)?;
+            let text = transcribe(port, &sound, &if label == island::AGENT { agent::words(&app) } else { "Conversa com o Claude.".into() })?;
             Ok((order.load(Ordering::Relaxed) != CANCEL).then_some(text))
         });
         let voice = app.state::<Voice>();
@@ -334,10 +343,10 @@ mod tests {
         let at = raw.windows(4).position(|w| w == b"data").unwrap() + 8;
         let sound: Vec<i16> = raw[at..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
         let t = Instant::now();
-        let first = transcribe(port, &sound);
+        let first = transcribe(port, &sound, "Conversa com o Claude.");
         let cold = t.elapsed();
         let t = Instant::now();
-        let second = transcribe(port, &sound);
+        let second = transcribe(port, &sound, "Conversa com o Claude.");
         println!("{first:?} em {cold:?}; {second:?} em {:?}", t.elapsed());
         let _ = child.kill();
         assert!(second.unwrap().contains("Claude"));

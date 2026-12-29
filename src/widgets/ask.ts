@@ -6,9 +6,9 @@ export const MODELS = { haiku: 'Haiku, mais rápido', sonnet: 'Sonnet', opus: 'O
 export const PLACES = { terminal: 'Terminal', desktop: 'App do Claude' }
 const OPEN: [number, number] = [350, 400]
 
-type Step = { type: 'text'; text: string } | { type: 'search' } | { type: 'end'; error: string | null }
+type Step = { type: 'text'; text: string } | { type: 'search' | 'act' } | { type: 'end'; error: string | null }
 interface Turn { question: string; answer: string; error?: string }
-let turns: Turn[] = [], busy = false, searching = false, notice = ''
+let turns: Turn[] = [], busy = false, searching = false, acting = false, notice = ''
 let model = 'sonnet', place = 'terminal', card: HTMLElement | undefined
 let hearing: '' | 'on' | 'wait' = ''
 let changed = () => {}
@@ -48,11 +48,12 @@ function heard(step: { level?: number; wait?: boolean; text?: string | null; err
 
 export async function talk() {
   if (busy || hearing) return
+  const unmute = notice.includes('está mudo')
   hearing = 'on'
   notice = ''
   card?.style.setProperty('--level', '0')
   changed()
-  try { await voiceStart() } catch (e) { heard({ error: String(e) }) }
+  try { await voiceStart(unmute) } catch (e) { heard({ error: String(e) }) }
 }
 
 async function submit() {
@@ -93,7 +94,7 @@ async function act(action: string) {
 }
 
 const html = (t: Turn, last: boolean) => `<p class="question">${escape(t.question)}</p>${rich(t.answer)}
-  ${last && busy && (searching || !t.answer.trim()) ? `<p class="muted wait">${searching ? 'Pesquisando na web' : 'Pensando'}</p>` : ''}${t.error ? `<p class="muted">${escape(t.error)}</p>` : ''}`
+  ${last && busy && (searching || !t.answer.trim()) ? `<p class="muted wait">${searching ? acting ? 'Fazendo' : 'Pesquisando na web' : 'Pensando'}</p>` : ''}${t.error ? `<p class="muted">${escape(t.error)}</p>` : ''}`
 
 export const ask: Widget = {
   name: 'Pergunte ao Claude',
@@ -116,15 +117,15 @@ export const ask: Widget = {
       const turn = turns[turns.length - 1]
       if (!busy || !turn) return
       if (step.type === 'end') return finish(step.error)
-      if (step.type === 'search') searching = true
+      if (step.type !== 'text') { searching = true; acting = step.type === 'act' }
       else { turn.answer += step.text; if (step.text.trim()) searching = false }
       changed()
     })
   },
   render(design) {
     const agent = design === 'agente'
-    if (turns.length || agent) return `<div class="stack ask"><div class="row"><b>Claude</b><span class="ask-tools"><button data-ask="open" title="Abrir a sessão completa" ${turns.length ? '' : 'disabled'} aria-label="Abrir a sessão completa">${icon('M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9')}</button>${agent ? `<button data-ask="clear" title="Nova conversa" aria-label="Nova conversa" ${turns.length ? '' : 'disabled'}>${icon('M8 3v10M3 8h10')}</button><button data-ask="hide" title="Recolher" aria-label="Recolher">${icon('M4 10l4-4 4 4')}</button>` : `<button data-ask="clear" title="Fechar conversa" aria-label="Fechar conversa">${icon('M4 4l8 8M12 4l-8 8')}</button>`}</span></div>
-      ${agent && !turns.length ? `<div class="hello"><p>Oi! Em que posso ajudar?</p><p class="muted">Escreva ou toque no microfone para falar.</p></div>` : '<div class="scroll" aria-live="polite"></div>'}<p class="ask-notice muted"></p>${field(turns.length ? 'Continuar a conversa' : 'Pergunte ao Claude', !agent)}</div>`
+    if (turns.length || agent) return `<div class="stack ask"><div class="row"><b>${agent ? 'Sherex' : 'Claude'}</b><span class="ask-tools"><button data-ask="open" title="Abrir a sessão completa" ${turns.length ? '' : 'disabled'} aria-label="Abrir a sessão completa">${icon('M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9')}</button>${agent ? `<button data-ask="clear" title="Nova conversa" aria-label="Nova conversa" ${turns.length ? '' : 'disabled'}>${icon('M8 3v10M3 8h10')}</button><button data-ask="hide" title="Recolher" aria-label="Recolher">${icon('M4 10l4-4 4 4')}</button>` : `<button data-ask="clear" title="Fechar conversa" aria-label="Fechar conversa">${icon('M4 4l8 8M12 4l-8 8')}</button>`}</span></div>
+      ${agent && !turns.length ? `<div class="hello"><p>Oi! Em que posso ajudar?</p><p class="muted">Peça, por exemplo, para abrir suas sessões ou um projeto.</p></div>` : '<div class="scroll" aria-live="polite"></div>'}<p class="ask-notice muted"></p>${field(turns.length ? 'Continuar a conversa' : agent ? 'Peça ao Sherex' : 'Pergunte ao Claude', !agent)}</div>`
     return `<div class="ask bar">${field('Pergunte ao Claude')}</div>`
   },
   /** O campo de texto fica intacto; só a conversa e os botões são atualizados. */

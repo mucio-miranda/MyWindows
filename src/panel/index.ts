@@ -103,7 +103,7 @@ const sections: Record<string, Section> = {
     name: 'Barra', icon: '<rect x="1.5" y="2.5" width="13" height="11" rx="2.5"/><path d="M5 10.8h6"/>',
     render: bar,
   },
-  agent: { name: 'Claude', icon: '<path d="M8 2v12M2 8h12M3.8 3.8l8.4 8.4M12.2 3.8l-8.4 8.4"/>', render: renderAgent },
+  agent: { name: 'Sherex', icon: '<path d="M8 2v12M2 8h12M3.8 3.8l8.4 8.4M12.2 3.8l-8.4 8.4"/>', render: renderAgent },
   mods: { name: 'Mods', icon: '<path d="M6 2.5h4v2.2h3.5v4h-1.2a1.6 1.6 0 0 0 0 3.2h1.2v1.6h-11v-9H6z" stroke-linejoin="round"/>', render: renderMods },
   general: { name: 'Geral', icon: '<path d="M2 5h6M12 5h2M2 11h2M8 11h6"/><circle cx="10" cy="5" r="2"/><circle cx="6" cy="11" r="2"/>', render: c => `<div class="row"><h1>Geral</h1></div><div class="item"><span><b>Abrir com o Windows</b></span>${toggle('autostart', 'Abrir com o Windows', autostart)}</div>
     <div class="item"><span><b>Modo jogo</b><small class="muted">Com um app em tela cheia, para os fundos animados e o que ele cobre.</small></span>${toggle('rest', 'Modo jogo', c.rest)}</div>` },

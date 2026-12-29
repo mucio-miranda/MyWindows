@@ -4,7 +4,7 @@ import { agentOpen } from '../core/api'
 /** O mascote do Claude, na grade original de 16 por 10 pixels. Cada pixel vale 2 na tela. */
 const px = (x: number, y: number, w: number, h: number, cls = '') => `<rect class="${cls}" x="${x - 8}" y="${y - 5}" width="${w}" height="${h}"/>`
 
-export const mascot = `<button class="mascot" data-mood="idle" aria-label="Falar com o Claude" title="Clique para conversar. Botão direito para falar.">
+export const mascot = `<button class="mascot" data-mood="idle" aria-label="Falar com o Sherex" title="Clique para conversar. Botão direito para falar.">
   <svg viewBox="-10 -10 20 20" shape-rendering="crispEdges"><circle class="halo" r="7.5" shape-rendering="auto"/><g class="body">
   ${px(3, 7, 1, 3, 'leg')}${px(5, 7, 1, 3, 'leg b')}${px(10, 7, 1, 3, 'leg')}${px(12, 7, 1, 3, 'leg b')}
   ${px(0, 4, 3, 2, 'arm')}${px(13, 4, 3, 2, 'arm')}${px(2, 0, 12, 8)}

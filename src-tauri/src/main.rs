@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agent;
 mod apps;
 mod ask;
 mod bar;
@@ -163,6 +164,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if let [_, flag, pid] = args.as_slice() {
         if flag == "--guard" { return bar::guard(pid.parse().unwrap_or_default()) }
+        if flag == "--sherex" { return agent::serve(pid.as_ref()) }
     }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -228,6 +230,7 @@ fn main() {
             trash::start(handle.clone());
             game::start(handle.clone());
             claude::start(handle.clone());
+            agent::start(handle.clone());
             thread::spawn(move || watch(handle));
             Ok(())
         })
