@@ -84,7 +84,7 @@ fn reload() -> Result<(), String> {
     unsafe { SystemParametersInfoW(SPI_SETCURSORS, 0, None, SPIF_SENDCHANGE) }.map_err(|e| e.to_string())
 }
 
-fn only_panel(window: &tauri::WebviewWindow) -> Result<(), String> {
+pub fn only_panel(window: &tauri::WebviewWindow) -> Result<(), String> {
     if window.label() == crate::widgets::PANEL { Ok(()) } else { Err("indisponível nesta janela".into()) }
 }
 

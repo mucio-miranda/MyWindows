@@ -1,4 +1,5 @@
-import { closeWindow, openPanel, updateConfig, type Config } from '../core/api'
+import { closeWindow, openPanel, updateConfig, type City, type Config } from '../core/api'
+import { cityField, startCity } from '../core/city'
 import { choices, close, names, onAction } from '../core/form'
 import { themes } from '../themes'
 import { designOf, kinds } from '../widgets'
@@ -10,8 +11,9 @@ export function renderEdit(id: string, config: Config) {
   const kind = kinds[w.kind], design = designOf(kind, w.design), materials = (themes[config.theme] ?? themes.glass).materials
   return `<div class="edit">
     <div class="row"><h1>${kind.name}</h1>${close}</div>
-    <section><h2>Design</h2>${choices('design', names(kind.designs), k => k === design)}</section>
+    ${Object.keys(kind.designs).length > 1 ? `<section><h2>Design</h2>${choices('design', names(kind.designs), k => k === design)}</section>` : ''}
     ${(kind.fields?.(design) ?? []).map(f => {
+      if (f.city) return `<section><h2>${f.label}</h2>${cityField((w.options.city ?? config.island.city) as City | null)}</section>`
       const value = kind.value!(w.options, f.key)
       return `<section><h2>${f.label}</h2>${choices(`option:${f.key}`, f.choices, k => f.many ? value.includes(k) : value === k)}${f.note ? `<p class="muted">${f.note}</p>` : ''}</section>`
     }).join('')}
@@ -20,8 +22,10 @@ export function renderEdit(id: string, config: Config) {
   </div>`
 }
 
-export function startEdit(id: string, card: HTMLElement, current: () => Config) {
+export function startEdit(id: string, card: HTMLElement, current: () => Config, redraw: () => void) {
   const patch = (change: object) => updateConfig({ widgets: { [id]: change } })
+  // A primeira cidade vale também para a ilha; depois, cada widget tem a sua.
+  startCity(card, redraw, city => updateConfig({ widgets: { [id]: { options: { city } } }, ...current().island.city ? {} : { island: { city } } }))
   onAction(card, (action, value) => {
     const w = current().widgets[id]
     if (action === 'close') closeWindow()

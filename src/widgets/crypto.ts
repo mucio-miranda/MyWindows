@@ -1,10 +1,10 @@
 import type { Options } from '../core/api'
 import type { Widget } from './index'
 
-export const COINS: Record<string, string> = {
+const COINS: Record<string, string> = {
   BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', BNB: 'BNB', XRP: 'XRP', DOGE: 'Dogecoin', ADA: 'Cardano', LINK: 'Chainlink', AVAX: 'Avalanche', LTC: 'Litecoin',
 }
-export const CURRENCIES: Record<string, { name: string; quote: string; code: string }> = {
+const CURRENCIES: Record<string, { name: string; quote: string; code: string }> = {
   BRL: { name: 'Real', quote: 'BRL', code: 'BRL' },
   USD: { name: 'Dólar', quote: 'USDT', code: 'USD' },
 }

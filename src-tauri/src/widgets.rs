@@ -1,4 +1,4 @@
-use crate::{behind, App};
+use crate::{dock, live, behind, island, App};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::{
     core::w,
@@ -14,7 +14,7 @@ const EDIT_WIDTH: f64 = 388.0;
 
 /// Janelas de ajuste: flutuam sobre os apps e somem das capturas de tela.
 pub fn floats(label: &str) -> bool {
-    label == PANEL || label.starts_with(EDIT)
+    label == PANEL || dock::is(label) || island::own(label) || label.starts_with(EDIT)
 }
 
 /// Deixa as janelas abertas iguais à configuração.
@@ -22,7 +22,7 @@ pub fn sync(app: &AppHandle) {
     let widgets = app.state::<App>().config.lock().unwrap().widgets.clone();
     for (label, window) in app.webview_windows() {
         let id = label.strip_prefix(EDIT).unwrap_or(&label);
-        if label != PANEL && !widgets.contains_key(id) {
+        if label != PANEL && !dock::is(&label) && !label.starts_with(live::WALL) && !island::own(&label) && !widgets.contains_key(id) {
             let _ = window.destroy();
         }
     }
@@ -33,6 +33,9 @@ pub fn sync(app: &AppHandle) {
             }
         }
     }
+    island::sync(app);
+    dock::sync(app);
+    live::sync(app);
 }
 
 fn base<'a>(app: &'a AppHandle, id: &str, title: &str) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
@@ -44,6 +47,15 @@ fn base<'a>(app: &'a AppHandle, id: &str, title: &str) -> WebviewWindowBuilder<'
         .resizable(false)
         .maximizable(false)
         .visible(false)
+}
+
+/// Janelas da ilha e da conversa: nascem escondidas e ficam por cima dos apps, fora das capturas de tela.
+pub fn hidden(app: &AppHandle, label: &str, size: (f64, f64)) {
+    let result = base(app, label, "Claude").inner_size(size.0, size.1).skip_taskbar(true).always_on_top(true).focused(false).build();
+    match result {
+        Ok(w) => if !w.hwnd().is_ok_and(|h| behind::exclude(h.0 as _)) { eprintln!("{label} não saiu da captura de tela") },
+        Err(e) => eprintln!("não abriu {label}: {e}"),
+    }
 }
 
 fn create(app: &AppHandle, id: &str, saved: Option<(i32, i32)>) -> tauri::Result<()> {

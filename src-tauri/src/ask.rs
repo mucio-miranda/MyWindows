@@ -1,5 +1,5 @@
 //! Pergunta rápida: conversa com o Claude Code instalado, usando o login que ele já tem.
-use crate::App;
+use crate::{island, App};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -14,6 +14,9 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 const NO_WINDOW: u32 = 0x0800_0000;
+/// Só para o avatar: ele tem corpo, e as perguntas podem vir faladas.
+const AVATAR_STYLE: &str = " Você aparece como um avatar pequeno no topo da tela, e a pessoa pode falar com você: \
+se uma palavra parecer erro de transcrição, entenda pelo contexto.";
 const STYLE: &str = "Você está respondendo num widget pequeno na área de trabalho. Seja curto e direto, no idioma da pergunta. \
 Pode usar negrito, listas e código; não use títulos nem tabelas. Só pesquise na web quando a resposta depender de algo atual.";
 
@@ -57,8 +60,9 @@ fn is_session(id: &str) -> bool {
     id.len() == 36 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
-fn check(window: &WebviewWindow) -> Result<String, String> {
+pub fn check(window: &WebviewWindow) -> Result<String, String> {
     let label = window.label().to_string();
+    if label == island::AGENT { return Ok(label) }
     let app = window.state::<App>();
     let known = app.config.lock().unwrap().widgets.get(&label).is_some_and(|w| w.kind == "ask");
     known.then_some(label).ok_or_else(|| "indisponível nesta janela".into())
@@ -117,9 +121,10 @@ pub async fn ask(window: WebviewWindow, text: String, model: String) -> Result<(
         }
         let mut c = command(program()?)?;
         // Só pesquisa na web: sem arquivos, comandos, hooks ou conectores.
+        let style = if label == island::AGENT { format!("{STYLE}{AVATAR_STYLE}") } else { STYLE.into() };
         c.args(["-p", "--safe-mode", "--strict-mcp-config", "--tools", "WebSearch", "--allowedTools", "WebSearch"])
             .args(["--permission-prompts", "none", "--system-prompt-snapshot", "off", "--effort", "low", "--model", &model])
-            .args(["--output-format", "stream-json", "--include-partial-messages", "--verbose", "--append-system-prompt", STYLE]);
+            .args(["--output-format", "stream-json", "--include-partial-messages", "--verbose", "--append-system-prompt", &style]);
         if let Some(id) = &talk.session {
             c.args(["--resume", id]);
         }
@@ -129,6 +134,7 @@ pub async fn ask(window: WebviewWindow, text: String, model: String) -> Result<(
         talk.child = Some(child);
         (talk.turn, pipes)
     };
+    island::mood(&app, &label, "thinking");
     thread::spawn(move || {
         let errors = child.2.take().map(|mut e| thread::spawn(move || { let mut s = String::new(); let _ = e.read_to_string(&mut s); s }));
         if let Some(mut input) = child.0.take() {
@@ -168,6 +174,8 @@ fn current(app: &AppHandle, label: &str, turn: u64) -> bool {
 }
 
 fn send(app: &AppHandle, label: &str, step: Value) {
+    let mood = match step["type"].as_str() { Some("text") => "talking", Some("end") => "done", _ => "thinking" };
+    island::mood(app, label, mood);
     let _ = app.emit_to(label, "ask", step);
 }
 
@@ -184,6 +192,7 @@ fn stop(talk: &mut Talk) {
 pub async fn ask_stop(window: WebviewWindow) -> Result<(), String> {
     let label = check(&window)?;
     if let Some(talk) = window.state::<Talks>().0.lock().unwrap().get_mut(&label) { stop(talk) }
+    island::mood(window.app_handle(), &label, "idle");
     Ok(())
 }
 
@@ -232,7 +241,7 @@ fn is_web(url: &str) -> bool {
 #[tauri::command]
 pub async fn open_link(window: WebviewWindow, url: String) -> Result<(), String> {
     use windows::{core::{w, HSTRING}, Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL}};
-    check(&window)?;
+    if window.label() != crate::widgets::PANEL { check(&window)?; }
     if !is_web(&url) {
         return Err("endereço inválido".into());
     }

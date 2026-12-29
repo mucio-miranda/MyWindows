@@ -8,7 +8,110 @@ use tauri::{AppHandle, Manager};
 pub struct Config {
     pub theme: String,
     pub material: String,
+    /// Ponto do controle do Liquid Glass: 0 transparente, 0.5 padrão, 1 tingido.
+    pub glass: f64,
     pub widgets: BTreeMap<String, Widget>,
+    pub agent: Agent,
+    pub island: Island,
+    pub dock: Dock,
+    pub live: Live,
+}
+
+/// A conversa que abre pelo mascote da ilha.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Agent {
+    pub model: String,
+    pub place: String,
+}
+
+impl Default for Agent {
+    fn default() -> Self {
+        Self { model: "sonnet".into(), place: "terminal".into() }
+    }
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct City {
+    pub name: String,
+    pub lat: f64,
+    pub lon: f64,
+}
+
+/// Lugar da ilha: o monitor, pelo canto dele, e o centro dela de 0 a 1 na largura.
+/// A quadrada fica em uma das laterais, com o centro em `high`, de 0 a 1 na altura.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Spot { pub screen: Option<[i32; 2]>, pub at: f64, pub right: bool, pub high: f64 }
+
+impl Default for Spot {
+    fn default() -> Self { Self { screen: None, at: 0.5, right: true, high: 0.45 } }
+}
+
+/// A ilha no topo da tela.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Island {
+    pub enabled: bool,
+    /// `pill` no topo ou `square` na lateral.
+    pub design: String,
+    /// `fit` se encaixa no topo do app que está por cima, `auto` recolhe quando um app chega perto, `open` nunca recolhe, `small` mostra só o mascote.
+    pub mode: String,
+    pub items: Vec<String>,
+    /// Vazio segue o material dos widgets.
+    pub material: Option<String>,
+    pub city: Option<City>,
+    /// A tecla Windows sozinha abre os apps da ilha.
+    pub win_key: bool,
+    /// Última notificação vista e última apagada da lista.
+    pub seen: i64,
+    pub cleared: i64,
+    pub spot: Spot,
+}
+
+impl Default for Island {
+    fn default() -> Self {
+        let items = ["volume", "media", "clock", "start", "bell", "controls", "weather", "gpu"].map(String::from).to_vec();
+        Self { enabled: false, design: "pill".into(), mode: "fit".into(), items, material: None, city: None, win_key: true, seen: 0, cleared: 0, spot: Spot::default() }
+    }
+}
+
+/// Fundo animado. Vazio deixa o papel de parede do Windows.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Live {
+    pub scene: String,
+    /// Imagem atrás da chuva: uma da coleção ou `own-…`, a que a pessoa escolheu.
+    pub image: String,
+    /// Força da chuva, de 0 a 100.
+    pub amount: f64,
+    pub lightning: bool,
+}
+
+impl Default for Live {
+    fn default() -> Self { Self { scene: String::new(), image: "city".into(), amount: 40.0, lightning: false } }
+}
+
+/// A barra do MyWindows, no lugar da barra de tarefas do Windows.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Dock {
+    pub enabled: bool,
+    /// Apps fixados. Vazio (nulo) até a primeira vez, quando copia os da barra do Windows.
+    pub pins: Option<Vec<String>>,
+    /// Lado de cada ícone, em pontos.
+    pub size: f64,
+    /// Quanto o ícone sob o mouse cresce; 1 desliga a ampliação.
+    pub zoom: f64,
+    /// `never` fica sempre à vista, `over` some quando uma janela passa por cima, `away` só aparece com o mouse na borda.
+    pub hide: String,
+    pub material: Option<String>,
+}
+
+impl Default for Dock {
+    fn default() -> Self {
+        Self { enabled: false, pins: None, size: 44.0, zoom: 1.6, hide: "never".into(), material: None }
+    }
 }
 
 /// Um widget na área de trabalho. Pode haver vários do mesmo tipo.
@@ -39,7 +142,12 @@ impl Default for Config {
         Self {
             theme: "glass".into(),
             material: "clear".into(),
+            glass: 0.5,
             widgets: [("claude-1".into(), Widget::new("claude", "aneis")), ("crypto-1".into(), Widget::new("crypto", "destaque"))].into(),
+            agent: Agent::default(),
+            island: Island::default(),
+            dock: Dock::default(),
+            live: Live::default(),
         }
     }
 }
@@ -96,6 +204,8 @@ fn merge(base: &mut Value, patch: Value) {
 
 /// Na v0.1 havia um widget de cada tipo e as moedas eram globais.
 fn migrate(mut config: Value) -> Value {
+    // Até a v0.6, "Transparente" era um material; hoje é a ponta do controle.
+    if config["glass"].is_null() { config["glass"] = json!(if config["material"] == json!("clear") { 0.0 } else { 0.5 }) }
     let crypto = config["crypto"].take();
     if let Some(widgets) = config["widgets"].as_object_mut() {
         let old: Vec<String> = widgets.iter().filter(|(_, w)| w.get("kind").is_none()).map(|(id, _)| id.clone()).collect();

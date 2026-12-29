@@ -1,10 +1,24 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod apps;
 mod ask;
+mod bar;
 mod behind;
 mod claude;
 mod config;
 mod cursors;
+mod dock;
+mod island;
+mod live;
+mod mods;
+mod notch;
+mod notes;
+mod spot;
+mod spotify;
+mod system;
+mod trash;
+mod tray;
+mod voice;
 mod wallpaper;
 mod widgets;
 
@@ -61,14 +75,14 @@ fn get_usage(app: State<App>) -> claude::Usage {
 }
 
 #[tauri::command]
-async fn get_wallpapers() -> Result<Vec<wallpaper::Screen>, String> {
-    wallpaper::screens().map_err(|e| e.to_string())
+async fn get_wallpapers(app: AppHandle) -> Result<Vec<wallpaper::Screen>, String> {
+    live::screens(&app).map_err(|e| e.to_string())
 }
 
 /// Recebe o índice do monitor, nunca um caminho: a tela não escolhe que arquivo ler.
 #[tauri::command]
-async fn read_wallpaper(index: usize) -> Result<tauri::ipc::Response, String> {
-    let screens = wallpaper::screens().map_err(|e| e.to_string())?;
+async fn read_wallpaper(app: AppHandle, index: usize) -> Result<tauri::ipc::Response, String> {
+    let screens = live::screens(&app).map_err(|e| e.to_string())?;
     let path = &screens.get(index).ok_or("monitor inexistente")?.path;
     std::fs::read(path).map(tauri::ipc::Response::new).map_err(|e| e.to_string())
 }
@@ -79,9 +93,19 @@ async fn read_behind(window: tauri::WebviewWindow, force: bool) -> Result<tauri:
     if !widgets::floats(window.label()) {
         return Err("indisponível nesta janela".into());
     }
+    // Minimizada, não há nada atrás para mostrar.
+    if window.is_minimized().unwrap_or(false) { return Ok(tauri::ipc::Response::new(Vec::new())) }
     let (p, s) = (window.outer_position(), window.outer_size());
     let (p, s) = (p.map_err(|e| e.to_string())?, s.map_err(|e| e.to_string())?);
-    behind::capture(p.x, p.y, s.width as i32, s.height as i32, window.label(), force)
+    // A ilha não se move, então basta a cápsula e uma folga pequena.
+    let (x, y, w, h, pad) = if window.label() == island::ISLAND {
+        let (x, y, w, h) = island::area(&window).ok_or("a ilha ainda não tem forma")?;
+        (x, y, w, h, 40)
+    } else if dock::is(window.label()) {
+        let (x, y, w, h) = dock::area(&window).ok_or("a barra ainda não tem forma")?;
+        (x, y, w, h, 60)
+    } else { (p.x, p.y, s.width as i32, s.height as i32, 160) };
+    behind::capture((x, y, w, h), pad, window.label(), force)
         .map(tauri::ipc::Response::new)
         .ok_or_else(|| "captura falhou".into())
 }
@@ -91,7 +115,9 @@ fn fit(window: tauri::WebviewWindow, width: f64, height: f64) -> Result<(), Stri
     if !widgets::floats(window.label()) {
         widgets::lift(&window, height);
     }
-    window.set_size(tauri::LogicalSize::new(width, height)).map_err(|e| e.to_string())
+    window.set_size(tauri::LogicalSize::new(width, height)).map_err(|e| e.to_string())?;
+    if window.label() == island::SHEET { island::sheet_fit(&window) }
+    Ok(())
 }
 
 #[tauri::command]
@@ -109,7 +135,14 @@ async fn open_edit(window: tauri::WebviewWindow, id: String) {
 
 #[tauri::command]
 fn close_window(window: tauri::WebviewWindow) {
-    if widgets::floats(window.label()) {
+    // A conversa do agente continua viva enquanto ele está recolhido.
+    if window.label() == island::AGENT {
+        return island::hide(window.app_handle());
+    }
+    if window.label() == island::SHEET {
+        return island::sheet_close(window.app_handle());
+    }
+    if widgets::floats(window.label()) && window.label() != island::ISLAND && !dock::is(window.label()) {
         let _ = window.close();
     }
 }
@@ -126,18 +159,31 @@ fn set_autostart(handle: AppHandle, enabled: bool) -> Result<(), String> {
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if let [_, flag, pid] = args.as_slice() {
+        if flag == "--guard" { return bar::guard(pid.parse().unwrap_or_default()) }
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             let app = app.clone();
             thread::spawn(move || widgets::open_panel(&app));
         }))
         .plugin(tauri_plugin_autostart::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![
+        .register_uri_scheme_protocol("wall", |context, request| live::serve(context.app_handle(), request))
+        .invoke_handler(|call| {
+            // A página de um fundo é código de fora: não chama nada do app.
+            if call.message.webview_ref().label().starts_with(live::WALL) { return false }
+            let run: fn(tauri::ipc::Invoke) -> bool = tauri::generate_handler![
             get_config, update_config, get_usage, get_wallpapers, read_wallpaper, read_behind,
             fit, add_widget, open_panel, open_edit, close_window, get_autostart, set_autostart,
             ask::ask, ask::ask_stop, ask::ask_clear, ask::ask_open, ask::open_link,
-            cursors::save_cursor, cursors::set_cursors, cursors::get_cursors
-        ])
+            cursors::save_cursor, cursors::set_cursors, cursors::get_cursors,
+            mods::get_mods, mods::get_catalog, mods::change_mods,
+            island::agent_open, island::agent_ready, island::island_shape, island::island_state, island::island_act, island::sheet_open, island::sheet_ready, system::find_city, system::media_cover, system::pick_output, system::join_wifi,
+            apps::apps_list, apps::app_icon, apps::app_open, apps::power, notes::notes_list, dock::dock_items, dock::dock_shape, dock::dock_act, dock::dock_icon, dock::dock_windows, dock::dock_preview, trash::trash_count, trash::trash_icon, trash::trash_act, tray::tray_items, tray::tray_icon, tray::tray_click, spot::drag_spot, live::live_list, live::live_picture, live::live_download, live::live_photo, live::live_own, voice::voice_ready, voice::voice_start, voice::voice_stop
+            ];
+            run(call)
+        })
         .setup(|app| {
             let handle = app.handle().clone();
             app.manage(App {
@@ -147,6 +193,7 @@ fn main() {
                 lifted: Mutex::default(),
             });
             app.manage(ask::Talks::default());
+            app.manage(voice::Voice::default());
 
             let panel = MenuItem::with_id(app, "panel", "Abrir painel", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Sair do MyWindows", true, None::<&str>)?;
@@ -160,6 +207,7 @@ fn main() {
                     "quit" => {
                         let state = app.state::<App>();
                         state.config.lock().unwrap().save(app);
+                        bar::stop(app);
                         app.exit(0);
                     }
                     _ => {}
@@ -172,6 +220,11 @@ fn main() {
                 .build(app)?;
 
             widgets::sync(&handle);
+            island::start(handle.clone());
+            bar::start(handle.clone());
+            dock::start(handle.clone());
+            live::start(handle.clone());
+            trash::start(handle.clone());
             claude::start(handle.clone());
             thread::spawn(move || watch(handle));
             Ok(())
@@ -179,6 +232,9 @@ fn main() {
         .on_window_event(|window, event| {
             if let WindowEvent::Destroyed = event {
                 ask::forget(window.app_handle(), window.label());
+            }
+            if matches!(event, WindowEvent::Focused(false)) && window.label() == island::SHEET {
+                island::sheet_blur(window.app_handle());
             }
             if let WindowEvent::Moved(pos) = event {
                 let state = window.state::<App>();
@@ -216,5 +272,6 @@ fn watch(app: AppHandle) {
             let _ = app.emit("wallpaper", ());
         }
         widgets::sync(&app);
+        voice::rest(&app);
     }
 }

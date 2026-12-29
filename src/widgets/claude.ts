@@ -23,7 +23,7 @@ function remaining(ms: number | null) {
   return h ? `${h}h ${String(minutes % 60).padStart(2, '0')}min` : `${minutes}min`
 }
 
-const problem = () => ({ loading: 'Carregando', expired: 'Abra o Claude Code', login: 'Faça login no Claude Code', offline: 'Sem conexão', ok: '' })[usage.status]
+const problem = () => ({ loading: 'Carregando', expired: 'Abra o Claude Code', login: 'Faça login no Claude Code', offline: 'Sem conexão', busy: 'Tentando de novo', ok: '' })[usage.status]
 const percent = (label: string) => label === '–' ? label : `<span>${label}<span class="unit">%</span></span>`
 
 function ring(r: number, width: number, level: number, tone: string) {

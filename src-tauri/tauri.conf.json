@@ -1,13 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "MyWindows",
-  "version": "0.4.0",
+  "version": "0.6.0",
   "identifier": "local.mywindows",
   "build": { "frontendDist": "../dist", "devUrl": "http://localhost:1420", "beforeDevCommand": "npm run dev", "beforeBuildCommand": "npm run build" },
   "app": {
     "windows": [],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost https://data-api.binance.vision wss://data-stream.binance.vision",
+      "csp": "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost https://data-api.binance.vision https://api.open-meteo.com wss://data-stream.binance.vision",
       "dangerousDisableAssetCspModification": ["style-src"]
     }
   },

@@ -22,7 +22,7 @@ const ring = (x: number, y: number, r: number, w: number, t: number): Stroke[] =
 const FRAMES = 24
 
 /** As 17 funções de cursor do Windows, num quadro de 32 x 32. */
-export const shapes: Record<string, Shape> = {
+const shapes: Record<string, Shape> = {
   Arrow: { hot: [4, 3], draw: () => [arrow] },
   Hand: { hot: [12, 3], draw: () => [
     { d: 'M12 5.5V17M15.6 11.6V17M19.1 12.4V17M22.4 14V18M7.4 15.6L11 20', w: 3.3 },

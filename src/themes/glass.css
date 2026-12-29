@@ -10,12 +10,10 @@
   --down: #ff8f88;
   --warn: #ffc14d;
   --critical: #ff7a70;
-  --halo: 0 0 10px rgb(0 0 0 / .28), 0 1px 2px rgb(0 0 0 / .22);
+  --halo: none;
 }
-/* Sobre fundo vivo, cor em texto pequeno some: a seta indica o sentido. */
-[data-theme="glass"][data-material="clear"] { --up: var(--text); --down: var(--text); --muted: rgb(var(--ink) / .84); }
-[data-theme="glass"][data-material="dark"] { --halo: none; }
-[data-theme="glass"][data-material="light"] {
+/* Vidro claro pede texto escuro. Quem mede o fundo e decide é o motor do vidro. */
+[data-theme="glass"][data-tone="dark"] {
   --ink: 12 16 28;
   --on-ink: #fff;
   --muted: rgb(var(--ink) / .68);
@@ -24,5 +22,7 @@
   --down: #c0261c;
   --warn: #a35a00;
   --critical: #c0261c;
-  --halo: none;
 }
+/* Quase transparente, a cor do fundo passa: em texto pequeno, quem indica o sentido é a seta. */
+[data-theme="glass"][data-clear="true"] { --up: var(--text); --down: var(--text); --muted: rgb(var(--ink) / .84); --halo: 0 0 10px rgb(0 0 0 / .28), 0 1px 2px rgb(0 0 0 / .22); }
+[data-theme="glass"][data-clear="true"][data-tone="dark"] { --muted: rgb(var(--ink) / .78); --halo: 0 0 8px rgb(255 255 255 / .35); }

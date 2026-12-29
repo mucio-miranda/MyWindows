@@ -16,7 +16,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Clone, Default, Serialize)]
 pub struct Usage {
-    /// loading, ok, expired, login, offline
+    /// loading, ok, busy, expired, login, offline
     pub status: String,
     pub five_hour: Option<Limit>,
     pub week: Option<Limit>,
@@ -42,6 +42,28 @@ struct Login {
     access_token: String,
     expires_at: i64,
     account_uuid: Option<String>,
+}
+
+/// Última leitura, guardada para um reinício não apagar os números nem repetir a consulta.
+#[derive(Serialize, Deserialize)]
+struct Last { at: i64, account: Option<String>, five_hour: Option<Limit>, week: Option<Limit> }
+
+const EVERY: u64 = 120;
+/// Até quando um valor guardado ainda conta como atual.
+const FRESH: i64 = 15 * 60;
+
+fn last_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join("usage.json"))
+}
+
+fn load_last(path: &Path, account: &Option<String>) -> Option<Last> {
+    let last: Last = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
+    (last.account == *account && last.at <= Utc::now().timestamp()).then_some(last)
+}
+
+/// Espera depois de uma recusa: começa em 1 minuto e dobra, até meia hora.
+fn retry(refused: u32, asked: u64) -> u64 {
+    (60u64 << refused.min(5)).max(asked).min(1800)
 }
 
 enum Failure { Login, Expired, Busy(u64), Offline }
@@ -77,13 +99,28 @@ fn fetch(login: &Login) -> Result<Response, Failure> {
 pub fn start(app: AppHandle) {
     thread::spawn(move || {
         let mut month = Month::default();
-        let mut account = None;
-        app.state::<App>().usage.lock().unwrap().status = "loading".into();
+        let path = last_path(&app);
+        let mut account = claude_dir(&app).as_deref().and_then(login).and_then(|l| l.account_uuid);
+        let (mut good, mut refused) = (0, 0);
+        {
+            let state = app.state::<App>();
+            let mut usage = state.usage.lock().unwrap();
+            usage.status = "loading".into();
+            if let Some(last) = path.as_deref().and_then(|p| load_last(p, &account)) {
+                good = last.at;
+                (usage.five_hour, usage.week) = (last.five_hour, last.week);
+                if Utc::now().timestamp() - good < FRESH { usage.status = "ok".into() }
+            }
+        }
+        // Reinício logo após uma leitura: aproveita a guardada e espera a vez.
+        let mut skip = EVERY.saturating_sub((Utc::now().timestamp() - good) as u64);
         loop {
-            let mut wait = 120;
+            let mut wait = EVERY;
             let dir = claude_dir(&app);
             let login = dir.as_deref().and_then(login);
-            let result = login.as_ref().ok_or(Failure::Login).and_then(fetch);
+            let first = std::mem::take(&mut skip);
+            if first > 0 { wait = first }
+            let result = if first > 0 { None } else { Some(login.as_ref().ok_or(Failure::Login).and_then(fetch)) };
             let usage = {
                 let state = app.state::<App>();
                 let mut usage = state.usage.lock().unwrap();
@@ -92,13 +129,24 @@ pub fn start(app: AppHandle) {
                 if current != account {
                     account = current;
                     (usage.five_hour, usage.week) = (None, None);
+                    good = 0;
                 }
                 match result {
-                    Ok(r) => (usage.status, usage.five_hour, usage.week) = ("ok".into(), r.five_hour, r.seven_day),
-                    Err(Failure::Busy(after)) => wait = after.clamp(300, 1800),
-                    Err(Failure::Login) => usage.status = "login".into(),
-                    Err(Failure::Expired) => usage.status = "expired".into(),
-                    Err(Failure::Offline) => usage.status = "offline".into(),
+                    None => {}
+                    Some(Ok(r)) => {
+                        (usage.status, usage.five_hour, usage.week) = ("ok".into(), r.five_hour, r.seven_day);
+                        (good, refused) = (Utc::now().timestamp(), 0);
+                        let last = Last { at: good, account: account.clone(), five_hour: usage.five_hour.clone(), week: usage.week.clone() };
+                        if let (Some(p), Ok(text)) = (&path, serde_json::to_string(&last)) { let _ = fs::write(p, text); }
+                    }
+                    Some(Err(Failure::Busy(after))) => {
+                        wait = retry(refused, after);
+                        refused += 1;
+                        if Utc::now().timestamp() - good >= FRESH { usage.status = "busy".into() }
+                    }
+                    Some(Err(Failure::Login)) => usage.status = "login".into(),
+                    Some(Err(Failure::Expired)) => usage.status = "expired".into(),
+                    Some(Err(Failure::Offline)) => usage.status = "offline".into(),
                 }
                 usage.clone()
             };
@@ -237,5 +285,17 @@ mod tests {
         month.read(&path, end).unwrap();
         fs::remove_file(&path).unwrap();
         assert_eq!(month.totals().0, 7);
+    }
+
+    #[test]
+    fn keeps_last_reading_for_the_same_account() {
+        let path = std::env::temp_dir().join("mywindows-teste-uso.json");
+        let last = Last { at: Utc::now().timestamp(), account: Some("a".into()), five_hour: Some(Limit { utilization: 19.0, resets_at: None }), week: None };
+        fs::write(&path, serde_json::to_string(&last).unwrap()).unwrap();
+        assert_eq!(load_last(&path, &Some("a".into())).unwrap().five_hour.unwrap().utilization, 19.0);
+        assert!(load_last(&path, &Some("b".into())).is_none());
+        fs::remove_file(&path).unwrap();
+        assert!(load_last(&path, &Some("a".into())).is_none());
+        assert_eq!([retry(0, 0), retry(1, 0), retry(0, 600), retry(9, 0), retry(0, 9999)], [60, 120, 600, 1800, 1800]);
     }
 }
