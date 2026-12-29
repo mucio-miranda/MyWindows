@@ -22,6 +22,8 @@ Uma peça de vidro com relógio, som, Spotify, apps, notificações, clima, Wi-F
 
 ### A barra de tarefas
 
+![A barra de tarefas com o mouse em cima de um ícone](docs/barra.png)
+
 A minha, no lugar da do Windows, uma em cada monitor.
 
 - **Ícones:** crescem como uma onda sob o mouse, saltam enquanto o app abre e mostram as janelas ao vivo.
