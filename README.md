@@ -1,75 +1,70 @@
 # MyWindows
 
-Eu só queria dois widgets para a minha área de trabalho: um com o preço do bitcoin e outro mostrando quanto do meu limite do Claude eu já tinha gastado.
+Widgets, ilha, barra de tarefas e fundo animado para o Windows 11, com o mesmo material de vidro em tudo. Feito em Tauri 2, Rust e TypeScript.
 
-Achei alguns prontos, mas cada um era um app separado, com uma cara diferente. Aí veio a pergunta perigosa: "e se eu fizesse o meu?"
+Projeto pessoal, sem fins comerciais.
 
-Este é o resultado: um projeto por diversão, sem nenhuma intenção comercial, para deixar o meu Windows com a minha cara. Se servir para deixar o seu com a sua, melhor ainda.
+## Recursos
 
-## O que ele já faz
-
-### A ilha
+### Ilha
 
 ![A ilha em cápsula, encaixada no topo de um navegador e quadrada](docs/ilha.png)
 
 Uma peça de vidro com relógio, som, Spotify, apps, notificações, clima, Wi-Fi e uso do computador. Cada botão abre uma folha própria.
 
 - **Dois formatos:** cápsula no topo da tela ou quadrada na lateral.
-- **Sai da frente:** com um app maximizado, ela acha o trecho livre da barra de título e se encaixa ali, sem cobrir abas nem botões. Se você abre abas demais, ela vai encolhendo até sobrar só o mascote.
-- **Vai aonde você quiser:** arraste por qualquer ponto, até para outro monitor. A ordem dos itens fica nos ajustes, numa lista de arrastar.
-- **Spotify:** volume só dele e um coração para salvar a música.
-- **Mascote:** o bichinho do Claude mora nela, segue o mouse com os olhos e conversa com você, por texto ou por voz (Ctrl+Shift+Espaço).
+- **Encaixe em apps:** com um app maximizado, ela ocupa o trecho livre da barra de título, sem cobrir abas nem botões. Com pouco espaço, encolhe até sobrar só o mascote.
+- **Posição:** arraste por qualquer ponto, até para outro monitor. A ordem dos itens fica nos ajustes, numa lista de arrastar.
+- **Spotify:** volume próprio e um botão para salvar a música.
+- **Mascote:** segue o mouse com os olhos e abre uma conversa com o Claude, por texto ou por voz (Ctrl+Shift+Espaço).
 
-### A barra de tarefas
+### Barra de tarefas
 
 ![A barra de tarefas com o mouse em cima de um ícone](docs/barra.png)
 
-A minha, no lugar da do Windows, uma em cada monitor.
+Substitui a do Windows, com uma barra em cada monitor.
 
-- **Ícones:** crescem como uma onda sob o mouse, saltam enquanto o app abre e mostram as janelas ao vivo.
-- **Lixeira:** com o desenho da do Mac. O papel cai dentro quando você apaga algo, e ela sacode quando esvazia.
-- **Bandeja:** mora na seta do fim.
-- **Plano B:** se o MyWindows cair, a barra do Windows volta sozinha.
+- **Ícones:** ampliam sob o mouse, saltam enquanto o app abre e mostram prévias ao vivo das janelas.
+- **Lixeira:** no estilo do macOS, com animação ao apagar um arquivo e ao esvaziar.
+- **Bandeja:** abre pela seta no fim da barra.
+- **Segurança:** se o MyWindows fechar ou travar, a barra do Windows volta sozinha.
 
-### Os widgets
+### Widgets
 
-- **Uso do Claude:** quanto já foi do limite de 5 horas e da semana, e os tokens do mês. Para eu parar de descobrir que acabou só quando acaba.
-- **Criptomoedas:** preço ao vivo, em real ou dólar. Olhar não faz subir, já testei.
-- **Pergunte ao Claude:** uma pílula para perguntas rápidas. Se a conversa render, um botão abre a sessão completa.
-- **Clima:** agora, próximas horas e a semana, com o fundo da cor do céu da sua cidade.
-- **Relógio:** de ponteiros ou digital, com fuso de outras cidades. Sim, o Windows já tem um. Este é mais bonito.
+- **Uso do Claude:** consumo do limite de 5 horas e da semana, e tokens do mês.
+- **Criptomoedas:** preço ao vivo, em real ou dólar.
+- **Pergunte ao Claude:** campo para perguntas rápidas, com um botão que abre a sessão completa.
+- **Clima:** agora, próximas horas e a semana, com o fundo da cor do céu da cidade.
+- **Relógio:** de ponteiros ou digital, com fuso de outras cidades.
 
 Cada widget tem os próprios ajustes, e dá para ter vários do mesmo tipo.
 
 ![Widget Perguntar ao Claude](docs/perguntar.png)
 
-### O resto da decoração
+### Personalização
 
-- **Fundo animado:** chuva escorrendo no vidro sobre uma cidade à noite, ou sobre a imagem que você escolher. Os widgets refratam a cidade junto.
+- **Fundo animado:** chuva escorrendo no vidro sobre uma cidade à noite, ou sobre uma imagem à escolha. Os widgets refratam o fundo.
 - **Cursores:** três estilos próprios, Vidro, Grafite e Neon. Dá para voltar aos antigos com um clique.
-- **Mods:** instala, liga, desliga e ajusta mods do [Windhawk](https://windhawk.net), que é quem faz a mágica.
+- **Mods:** instala, liga, desliga e ajusta mods do [Windhawk](https://windhawk.net).
 
 ![Os três estilos de cursor](docs/cursores.png)
 
-## Por que tudo é de vidro
+## Material de vidro
 
-Porque eu gosto. A inspiração é o material de vidro do iOS 27. Ele não é só um fundo borrado: um shader calcula a refração e a dispersão da luz sobre o seu papel de parede.
+Inspirado no material do iOS 27. Um shader calcula a refração e a dispersão da luz sobre o que está atrás de cada peça.
 
-Ele também se adapta: mede o que está atrás e troca o texto entre claro e escuro, para dar para ler sobre qualquer fundo. Um controle em Aparência vai do mais transparente ao mais tingido.
+O texto alterna entre claro e escuro conforme o fundo, para manter a leitura. Em Aparência, um controle vai do mais transparente ao mais tingido.
 
-## O que eu quero fazer depois
+## Próximos passos
 
-- [ ] Um mascote que faz mais coisas no computador, sempre pedindo antes
-- [ ] Mais fundos animados, e o vidro acompanhando o movimento deles
-- [ ] Widget do WhatsApp, com um botão de recolher para ninguém ler por cima do ombro
-- [ ] Mais widgets
-- [ ] Mais temas
+- [ ] Mascote com mais ações no computador, sempre com confirmação
+- [ ] Mais fundos animados, com o vidro acompanhando o movimento
+- [ ] Widget do WhatsApp, com opção de recolher para privacidade
+- [ ] Mais widgets e temas
 
-Sem prazo. É um projeto de diversão, lembra?
+## Instalação
 
-## Quer rodar aí?
-
-Você precisa de Windows 11, [Node.js](https://nodejs.org), [Rust](https://rustup.rs) e das ferramentas C++ do Visual Studio Build Tools. Depois:
+Requisitos: Windows 11, [Node.js](https://nodejs.org), [Rust](https://rustup.rs) e as ferramentas C++ do Visual Studio Build Tools.
 
 ```
 npm install
@@ -80,17 +75,17 @@ O programa sai em `src-tauri/target/release/mywindows.exe`. Os widgets do Claude
 
 ### Voz (opcional)
 
-A fala vira texto no seu próprio computador, com o [whisper.cpp](https://github.com/ggml-org/whisper.cpp). Baixe o `whisper-server` e um modelo, e crie `%APPDATA%\local.mywindows\voice.json`:
+A fala é transcrita no próprio computador, com o [whisper.cpp](https://github.com/ggml-org/whisper.cpp). Baixe o `whisper-server` e um modelo, e crie `%APPDATA%\local.mywindows\voice.json`:
 
 ```json
 { "server": "C:/caminho/whisper-server.exe", "model": "C:/caminho/modelo.bin", "language": "pt" }
 ```
 
-Ele foi feito para o meu computador e testado só nele. Se algo quebrar no seu, abra uma issue e me conte.
+Testado em um único computador até agora. Se encontrar um problema, abra uma issue.
 
-## Quer mexer?
+## Desenvolvimento
 
-É Tauri 2, com Rust por baixo e TypeScript puro na tela.
+Rust no sistema e TypeScript sem framework na interface.
 
 | Para criar | Onde |
 |---|---|
@@ -101,14 +96,14 @@ Ele foi feito para o meu computador e testado só nele. Se algo quebrar no seu, 
 | Estilo de cursor | uma entrada em `styles`, em `src/cursors/index.ts` |
 | Seção do painel | uma entrada em `sections`, em `src/panel/index.ts` |
 
-## Seus dados
+## Privacidade
 
-- Não coleto nada, e nem existe servidor para isso. Suas configurações ficam no seu PC, em `%APPDATA%\local.mywindows`.
-- O widget de uso lê o login do Claude Code e o envia só à Anthropic, para consultar o limite. Esse endereço não é documentado, então pode parar de funcionar um dia.
+- Nenhum dado é coletado, e o projeto não tem servidor. As configurações ficam no computador, em `%APPDATA%\local.mywindows`.
+- O widget de uso lê o login do Claude Code e o envia só à Anthropic, para consultar o limite. Esse endereço não é documentado e pode deixar de funcionar.
 - As perguntas ao Claude contam no limite do seu plano. Dentro do widget, ele só pesquisa na web, sem acesso aos seus arquivos.
-- O áudio da voz é transcrito aí mesmo e descartado. Só o texto da pergunta vai para o Claude.
+- O áudio da voz é transcrito no computador e descartado. Só o texto da pergunta vai para o Claude.
 - A ilha lê as notificações do banco local do Windows, só para mostrar. Do teclado, ela repara apenas na tecla Windows apertada sozinha, e dá para desligar isso.
-- Para a bandeja, a barra recebe os ícones que os programas mandam ao Windows e os repassa a ele. Para o coração, ela lê o nome do botão de salvar na janela do Spotify. Nada disso sai do computador.
+- Para a bandeja, a barra recebe os ícones que os programas mandam ao Windows e os repassa a ele. Para salvar uma música, ela lê o nome do botão de salvar na janela do Spotify. Nada disso sai do computador.
 - O clima vem do Open-Meteo, que recebe o que você digita na busca e a cidade escolhida.
 - Mudar um mod sempre passa pela confirmação de administrador do Windows. O MyWindows em si nunca roda como administrador.
 - Os preços vêm da API pública da Binance.
@@ -116,13 +111,13 @@ Ele foi feito para o meu computador e testado só nele. Se algo quebrar no seu, 
 - O desenho da lixeira é baixado do GitHub uma vez.
 - Os fundos vêm do GitHub e as fotos do Unsplash, só quando você abre a seção Fundo ou escolhe um. A página do fundo roda sem acesso à internet nem ao resto do app.
 
-## Obra dos outros
+## Créditos
 
-Nada disto está neste repositório. O app baixa da página de cada autor, e a licença deles não permite uso comercial:
+Estes itens não estão no repositório. O app os baixa da página de cada autor, e as licenças não permitem uso comercial:
 
 - O desenho da lixeira vem do [WinMac](https://github.com/Asteski/WinMac), de Asteski.
 - O fundo de chuva é o [Rainy Window](https://github.com/rocksdanister/rain), de rocksdanister, sobre o Heartfelt, de Martijn Steinrucken.
 
 As fotos de cidade são do [Unsplash](https://unsplash.com), de Himmel S, Valentin Beauvais, Steven Li, Nat e Natalya Letunova.
 
-Projeto pessoal, sem vínculo com Anthropic, Apple, Microsoft, Binance ou Windhawk. Os mods são dos seus autores.
+Sem vínculo com Anthropic, Apple, Microsoft, Binance ou Windhawk. Os mods são dos seus autores.
