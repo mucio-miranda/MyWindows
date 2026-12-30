@@ -9,9 +9,9 @@ use std::{
     mem::size_of,
     net::{TcpListener, TcpStream},
     os::windows::{io::AsRawHandle, process::CommandExt},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{atomic::{AtomicU8, Ordering}, Arc, Mutex},
+    sync::{atomic::{AtomicBool, AtomicU8, Ordering}, mpsc::sync_channel, Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -47,6 +47,9 @@ const REST: Duration = Duration::from_secs(180);
 struct Setup {
     server: PathBuf,
     model: PathBuf,
+    /// Um modelo menor só para ouvir o nome, se a pessoa quiser.
+    #[serde(default)]
+    name_model: Option<PathBuf>,
     #[serde(default = "portuguese")]
     language: String,
 }
@@ -59,6 +62,8 @@ struct Server { child: Child, port: u16, used: Instant }
 pub struct Voice {
     listening: Mutex<Option<Arc<AtomicU8>>>,
     server: Mutex<Option<Server>>,
+    /// O que ouve o nome enquanto a pessoa quer silêncio.
+    scout: Mutex<Option<Server>>,
 }
 
 fn setup(app: &AppHandle) -> Option<Setup> {
@@ -90,9 +95,8 @@ fn tie(child: &Child) {
 }
 
 /// Liga o Whisper assim que a pessoa começa a falar, para ele carregar enquanto isso.
-fn wake(app: &AppHandle, s: &Setup) -> Result<u16, String> {
-    let voice = app.state::<Voice>();
-    let mut server = voice.server.lock().unwrap();
+fn wake(slot: &Mutex<Option<Server>>, s: &Setup, model: &Path) -> Result<u16, String> {
+    let mut server = slot.lock().unwrap();
     if let Some(on) = server.as_mut() {
         if matches!(on.child.try_wait(), Ok(None)) {
             on.used = Instant::now();
@@ -102,7 +106,7 @@ fn wake(app: &AppHandle, s: &Setup) -> Result<u16, String> {
     let port = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| e.to_string())?.port();
     let child = Command::new(&s.server)
         .args(["--host", "127.0.0.1", "--port", &port.to_string(), "-l", &s.language, "-m"])
-        .arg(&s.model)
+        .arg(model)
         .current_dir(s.server.parent().unwrap())
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
         .creation_flags(NO_WINDOW)
@@ -118,8 +122,11 @@ pub fn rest(app: &AppHandle) {
     let voice = app.state::<Voice>();
     if voice.listening.lock().unwrap().is_some() { return }
     let mut server = voice.server.lock().unwrap();
-    if server.as_ref().is_some_and(|s| s.used.elapsed() > REST) {
-        let mut old = server.take().unwrap();
+    if server.as_ref().is_some_and(|s| s.used.elapsed() > REST) { stop(&mut server) }
+}
+
+fn stop(server: &mut Option<Server>) {
+    if let Some(mut old) = server.take() {
         let _ = old.child.kill();
         let _ = old.child.wait();
     }
@@ -149,7 +156,8 @@ impl Ear {
     }
 }
 
-fn record(order: &AtomicU8, mut level: impl FnMut(f32)) -> Result<Option<Vec<i16>>, String> {
+/// Lê o microfone em blocos de 50 ms até `each` devolver falso. Entre um bloco e outro, ele recebe um vazio.
+fn microphone(mut each: impl FnMut(&[i16]) -> bool) -> Result<(), String> {
     let format = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 1, nSamplesPerSec: RATE, nAvgBytesPerSec: RATE * 2, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
     let size = size_of::<WAVEHDR>() as u32;
     let mut buffers = vec![vec![0i16; BLOCK]; 8];
@@ -164,14 +172,8 @@ fn record(order: &AtomicU8, mut level: impl FnMut(f32)) -> Result<Option<Vec<i16
             waveInAddBuffer(device, head, size);
         }
         waveInStart(device);
-        let (mut sound, mut ear, mut next, mut last) = (Vec::new(), Ear::default(), 0, Instant::now());
-        let mut result = Ok(None);
-        loop {
-            match order.load(Ordering::Relaxed) {
-                CANCEL => break,
-                FINISH => { result = if ear.loud >= 2 { Ok(Some(std::mem::take(&mut sound))) } else { Err("Não ouvi nada.".into()) }; break }
-                _ => {}
-            }
+        let (mut next, mut last, mut result) = (0, Instant::now(), Ok(()));
+        while each(&[]) {
             let flags = std::ptr::read_volatile(std::ptr::addr_of!(heads[next].dwFlags));
             if flags & WHDR_DONE == 0 {
                 if last.elapsed() > Duration::from_secs(3) { result = Err("O microfone parou de responder.".into()); break }
@@ -179,15 +181,7 @@ fn record(order: &AtomicU8, mut level: impl FnMut(f32)) -> Result<Option<Vec<i16
                 continue;
             }
             last = Instant::now();
-            let block = std::slice::from_raw_parts(heads[next].lpData.0 as *const i16, heads[next].dwBytesRecorded as usize / 2);
-            sound.extend_from_slice(block);
-            let now = loudness(block);
-            level(now);
-            match ear.hear(now) {
-                Heard::Done => { result = Ok(Some(std::mem::take(&mut sound))); break }
-                Heard::Nothing => { result = Err("Não ouvi nada.".into()); break }
-                Heard::More => {}
-            }
+            if !each(std::slice::from_raw_parts(heads[next].lpData.0 as *const i16, heads[next].dwBytesRecorded as usize / 2)) { break }
             waveInAddBuffer(device, &mut heads[next], size);
             next = (next + 1) % heads.len();
         }
@@ -196,6 +190,88 @@ fn record(order: &AtomicU8, mut level: impl FnMut(f32)) -> Result<Option<Vec<i16
         waveInClose(device);
         result
     }
+}
+
+fn record(order: &AtomicU8, mut level: impl FnMut(f32)) -> Result<Option<Vec<i16>>, String> {
+    let (mut sound, mut ear, mut result) = (Vec::new(), Ear::default(), Ok(None));
+    microphone(|block| {
+        match order.load(Ordering::Relaxed) {
+            CANCEL => return false,
+            FINISH => { result = if ear.loud >= 2 { Ok(Some(std::mem::take(&mut sound))) } else { Err("Não ouvi nada.".into()) }; return false }
+            _ => {}
+        }
+        if block.is_empty() { return true }
+        sound.extend_from_slice(block);
+        let now = loudness(block);
+        level(now);
+        match ear.hear(now) {
+            Heard::Done => result = Ok(Some(std::mem::take(&mut sound))),
+            Heard::Nothing => result = Err("Não ouvi nada.".into()),
+            Heard::More => return true,
+        }
+        false
+    })?;
+    result
+}
+
+/// Separa pedaços curtos de fala, para procurar o nome neles. Sem fala, nada chega ao Whisper.
+#[derive(Default)]
+struct Scout { floor: f32, clip: Vec<i16>, loud: u32, quiet: u32 }
+
+impl Scout {
+    /// O que vem antes da fala, para não perder a primeira letra.
+    const BEFORE: usize = BLOCK * 6;
+    const LONGEST: usize = BLOCK * 50;
+    /// Num som contínuo, como música, o fim de um pedaço volta no próximo: o nome pode cair na divisa.
+    const AGAIN: usize = BLOCK * 20;
+
+    fn hear(&mut self, block: &[i16]) -> Option<Vec<i16>> {
+        let level = loudness(block);
+        self.floor = if self.floor == 0.0 || level < self.floor { level } else { self.floor * 1.01 + 0.00001 };
+        self.clip.extend_from_slice(block);
+        if level > (self.floor * 2.0).clamp(0.006, 0.06) { self.loud += 1; self.quiet = 0 } else { self.quiet += 1 }
+        if self.loud > 0 && self.quiet < 8 && self.clip.len() < Self::LONGEST { return None }
+        let keep = if self.quiet < 8 && self.loud > 0 { Self::AGAIN } else { Self::BEFORE };
+        let found = (self.loud >= 3).then(|| self.clip.clone());
+        if self.quiet >= 8 || found.is_some() { self.loud = 0 }
+        let extra = self.clip.len().saturating_sub(keep);
+        self.clip.drain(..extra);
+        found
+    }
+}
+
+/// O Whisper que ouve o nome já pode ouvir? Se ainda não estiver aberto, abre.
+pub fn scouting(app: &AppHandle) -> bool {
+    let Some(s) = setup(app) else { return false };
+    let model = s.name_model.as_ref().filter(|m| m.is_file()).unwrap_or(&s.model);
+    wake(&app.state::<Voice>().scout, &s, model).is_ok_and(|port| TcpStream::connect(("127.0.0.1", port)).is_ok())
+}
+
+/// Libera a memória do Whisper que ouve o nome.
+pub fn dismiss(app: &AppHandle) { stop(&mut app.state::<Voice>().scout.lock().unwrap()) }
+
+/// Ouve, só neste computador, até `named` reconhecer uma fala ou `keep` devolver falso. Diz se foi chamado.
+pub fn called(app: &AppHandle, hint: &str, keep: impl Fn() -> bool, named: impl Fn(&str) -> bool + Send + Sync) -> bool {
+    let found = AtomicBool::new(false);
+    let Some(port) = app.state::<Voice>().scout.lock().unwrap().as_ref().map(|s| s.port) else { return false };
+    while keep() && !found.load(Ordering::Relaxed) {
+        let (send, clips) = sync_channel::<Vec<i16>>(2);
+        let done = thread::scope(|scope| {
+            scope.spawn(|| for clip in clips {
+                if transcribe(port, &clip, hint).is_ok_and(|t| named(&t)) { found.store(true, Ordering::Relaxed) }
+            });
+            let mut scout = Scout::default();
+            let done = microphone(|block| {
+                if !block.is_empty() { if let Some(clip) = scout.hear(block) { let _ = send.try_send(clip); } }
+                keep() && !found.load(Ordering::Relaxed)
+            });
+            drop(send);
+            done
+        });
+        // Um microfone trocado ou desligado: tenta de novo com o que houver.
+        if done.is_err() { thread::sleep(Duration::from_secs(2)) }
+    }
+    found.load(Ordering::Relaxed)
 }
 
 fn wav(sound: &[i16]) -> Vec<u8> {
@@ -265,7 +341,7 @@ pub async fn voice_start(window: WebviewWindow, unmute: bool) -> Result<(), Stri
     }
     thread::spawn(move || {
         let tell = |v: Value| { let _ = app.emit_to(&label, "voice", v); };
-        let server = { let (app, s) = (app.clone(), s.clone()); thread::spawn(move || wake(&app, &s)) };
+        let server = { let (app, s) = (app.clone(), s.clone()); thread::spawn(move || wake(&app.state::<Voice>().server, &s, &s.model)) };
         island::mood(&app, &label, "listening");
         let result = record(&order, |level| {
             let v = json!({ "level": (level * 9.0).sqrt().min(1.0) });
@@ -323,11 +399,43 @@ mod tests {
     }
 
     #[test]
+    fn scouts_short_speech_and_music() {
+        let block = |level: f32| vec![(level * 32768.0) as i16; BLOCK];
+        let run = |levels: Vec<f32>| { let mut s = Scout::default(); levels.into_iter().filter_map(|l| s.hear(&block(l))).map(|c| c.len() / BLOCK).collect::<Vec<_>>() };
+        let part = |level: f32, n: usize| vec![level; n];
+        assert_eq!(run([part(0.002, 40), part(0.1, 10), part(0.002, 40)].concat()), [24], "a fala com um pouco antes e depois");
+        assert!(run(part(0.002, 400)).is_empty(), "silêncio não chega ao Whisper");
+        assert!(run([part(0.002, 40), part(0.1, 1), part(0.002, 40)].concat()).is_empty(), "um estalo não é fala");
+        assert_eq!(run([part(0.002, 40), part(0.1, 80)].concat()), [50, 50], "som contínuo vai em pedaços");
+    }
+
+    #[test]
     fn cleans_and_packs() {
         assert_eq!(clean(" [Música]  Oi (risos) Claude,\n tudo bem? "), "Oi Claude, tudo bem?");
         assert_eq!(clean("[BLANK_AUDIO]"), "");
         let w = wav(&[1, -1]);
         assert_eq!((w.len(), &w[..4], &w[44..]), (48, &b"RIFF"[..], &[1, 0, 255, 255][..]));
+    }
+
+    /// O mesmo caminho do silêncio, com um áudio no lugar do microfone. Usa as variáveis do teste abaixo.
+    #[test]
+    #[ignore]
+    fn real_names() {
+        let var = |n: &str| std::env::var(n).unwrap();
+        let s = Setup { server: var("MYWINDOWS_WHISPER").into(), model: var("MYWINDOWS_MODEL").into(), name_model: None, language: "pt".into() };
+        let slot = Mutex::new(None);
+        let port = wake(&slot, &s, &s.model).unwrap();
+        let raw = fs::read(var("MYWINDOWS_WAV")).unwrap();
+        let at = raw.windows(4).position(|w| w == b"data").unwrap() + 8;
+        let sound: Vec<i16> = raw[at..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+        let mut scout = Scout::default();
+        for (n, block) in sound.chunks_exact(BLOCK).enumerate() {
+            let Some(clip) = scout.hear(block) else { continue };
+            let t = Instant::now();
+            let text = transcribe(port, &clip, crate::call::HINT).unwrap_or_default();
+            println!("{:5.1}s {:3.1}s {} {text:?} {:?}", n as f32 / 20.0, clip.len() as f32 / RATE as f32, if crate::call::summons(&text) { "CHAMOU" } else { "      " }, t.elapsed());
+        }
+        stop(&mut slot.lock().unwrap());
     }
 
     /// Precisa do Whisper e de um áudio: MYWINDOWS_WHISPER, MYWINDOWS_MODEL e MYWINDOWS_WAV.

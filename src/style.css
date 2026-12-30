@@ -121,6 +121,8 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
 .ask-tools { display: flex; gap: 4px; margin: -6px -8px -6px 0; }
 .ask-tools button { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; }
 .ask-tools button:hover { background: var(--fill); }
+.ask-tools button[aria-pressed="true"] { background: var(--fill); }
+.ask-speech { margin-top: 12px; } .ask-speech:not(.voicing *) { display: none; }
 .ask-tools button:disabled { opacity: .4; }
 .ask .scroll { flex: 1; min-height: 0; overflow-y: auto; margin: 12px 0; font-size: 14px; line-height: 1.45; user-select: text; cursor: text; overflow-wrap: anywhere; }
 .ask .scroll::-webkit-scrollbar { width: 4px; }
@@ -316,3 +318,10 @@ section p { margin-top: 8px; }
 .pick { display: grid; gap: 6px; font-size: 12px; text-align: center; } .pick[aria-pressed="true"] { font-weight: 600; }
 .shot { display: grid; place-items: center; aspect-ratio: 16 / 9; border-radius: 14px; background: var(--fill) center / cover; box-shadow: inset 0 0 0 1px var(--line); transition: background-color .16s; }
 .pick:hover .shot { background-color: var(--track); } .pick[aria-pressed="true"] .shot { outline: 2px solid var(--text); outline-offset: 2px; }
+
+/* Abertura: nada aparece antes de carregar, e cada parte entra do lado em que mora. */
+body.waiting { opacity: 0; }
+body[data-enter] { animation: enter .7s cubic-bezier(.2, .9, .25, 1.08) backwards; }
+body[data-enter="down"] { --from: translateY(-46px); } body[data-enter="up"] { --from: translateY(60px); } body[data-enter="rise"] { --from: translateY(18px) scale(.95); }
+@keyframes enter { from { opacity: 0; transform: var(--from); } 45% { opacity: 1; } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { body[data-enter] { --from: none; } }

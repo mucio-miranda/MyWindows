@@ -9,7 +9,7 @@ export interface Config {
   /** Ponto do controle do Liquid Glass, de 0 a 1. */
   glass: number
   widgets: Record<string, WidgetConfig>
-  agent: { model: string; place: string }
+  agent: { place: string }
   island: { enabled: boolean; design: string; mode: string; items: string[]; material?: string | null; city: City | null; win_key: boolean; seen: number; cleared: number }
   live: { scene: string; image: string; amount: number; lightning: boolean }
   rest: boolean
@@ -47,7 +47,9 @@ export const livePhoto = (id: string) => invoke('live_photo', { id })
 export const liveOwn = () => invoke<string | null>('live_own')
 export const liveDownload = (id: string) => invoke('live_download', { id })
 export const openLink = (url: string) => invoke('open_link', { url })
-export const agentOpen = (talk: boolean) => invoke('agent_open', { talk })
+export const agentOpen = () => invoke('agent_open')
+/** Volume da fala, de 0 a 100. Sem valor, só lê. */
+export const agentSpeech = (level?: number) => invoke<number>('agent_speech', { level })
 export const agentReady = () => invoke<boolean>('agent_ready')
 export const findCity = (name: string) => invoke<City[]>('find_city', { name })
 export const voiceReady = () => invoke<boolean>('voice_ready')

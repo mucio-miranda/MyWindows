@@ -23,13 +23,12 @@ pub struct Config {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Agent {
-    pub model: String,
     pub place: String,
 }
 
 impl Default for Agent {
     fn default() -> Self {
-        Self { model: "sonnet".into(), place: "terminal".into() }
+        Self { place: "terminal".into() }
     }
 }
 

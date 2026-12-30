@@ -1,5 +1,5 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { ask as send, askClear, askOpen, askStop, closeWindow, openLink, voiceStart, voiceStop, type Options } from '../core/api'
+import { agentSpeech, ask as send, askClear, askOpen, askStop, closeWindow, openLink, voiceStart, voiceStop, type Options } from '../core/api'
 import type { Widget } from './index'
 
 export const MODELS = { haiku: 'Haiku, mais rápido', sonnet: 'Sonnet', opus: 'Opus, mais capaz' }
@@ -12,6 +12,7 @@ let turns: Turn[] = [], busy = false, searching = false, acting = false, notice 
 let model = 'sonnet', place = 'terminal', card: HTMLElement | undefined
 let hearing: '' | 'on' | 'wait' = ''
 let changed = () => {}
+let voicing = false, speech = 100
 
 function read(o: Options) {
   return { model: String(o.model) in MODELS ? String(o.model) : 'sonnet', place: String(o.place) in PLACES ? String(o.place) : 'terminal' }
@@ -31,6 +32,8 @@ function rich(text: string) {
 const icon = (d: string) => `<svg viewBox="0 0 16 16"><path d="${d}"/></svg>`
 const field = (hint: string, settings = true) => `<div class="ask-field"><textarea rows="1" placeholder="${hint}" aria-label="${hint}" spellcheck="false" maxlength="8000"></textarea>
   ${settings ? `<button class="ask-more" data-tool="settings" aria-label="Ajustes" title="Ajustes"><svg viewBox="0 0 16 16"><path d="M2 5h6M12 5h2M2 11h2M8 11h6"/><circle cx="10" cy="5" r="2"/><circle cx="6" cy="11" r="2"/></svg></button>` : ''}<button class="ask-mic" data-ask="mic" aria-label="Falar" title="Falar"><svg viewBox="0 0 16 16"><rect x="5.8" y="1.8" width="4.4" height="7.4" rx="2.2"/><path d="M3.4 7.6a4.6 4.6 0 0 0 9.2 0M8 12.2v2"/></svg></button><button class="ask-send" data-ask="send" aria-label="Enviar" title="Enviar">${icon('M8 13V3M3.5 7.5L8 3l4.5 4.5')}</button><button class="ask-stop" data-ask="stop" aria-label="Parar" title="Parar"><svg viewBox="0 0 16 16"><rect x="4.5" y="4.5" width="7" height="7" rx="1.5"/></svg></button></div>`
+
+const mark = (bar: HTMLInputElement) => { bar.style.setProperty('--at', `${speech}%`); bar.nextElementSibling!.textContent = `${speech}%` }
 
 const input = () => card?.querySelector<HTMLTextAreaElement>('textarea')
 
@@ -73,6 +76,8 @@ async function submit() {
 
 function finish(error: string | null) {
   busy = searching = false
+  // O volume da voz pode ter mudado pela conversa.
+  if (voicing) agentSpeech().then(v => { speech = v; changed() }).catch(() => {})
   if (error) turns[turns.length - 1].error = error
   changed()
 }
@@ -80,6 +85,7 @@ function finish(error: string | null) {
 async function act(action: string) {
   if (action === 'hide') { if (hearing) voiceStop(true); return closeWindow() }
   if (action === 'send') return submit()
+  if (action === 'speech') { voicing = !voicing; if (voicing) speech = await agentSpeech().catch(() => speech); return changed() }
   if (action === 'mic') return hearing ? voiceStop(false) : talk()
   if (action === 'stop') { await askStop(); return finish('Resposta interrompida.') }
   if (hearing) await voiceStop(true)
@@ -94,7 +100,7 @@ async function act(action: string) {
 }
 
 const html = (t: Turn, last: boolean) => `<p class="question">${escape(t.question)}</p>${rich(t.answer)}
-  ${last && busy && (searching || !t.answer.trim()) ? `<p class="muted wait">${searching ? acting ? 'Fazendo' : 'Pesquisando na web' : 'Pensando'}</p>` : ''}${t.error ? `<p class="muted">${escape(t.error)}</p>` : ''}`
+  ${last && busy && (searching || !t.answer.trim()) ? `<p class="muted wait">${searching ? acting ? 'Fazendo' : 'Pesquisando na web' : 'Pensando'}</p>` : ''}${!(last && busy) && !t.answer.trim() && !t.error ? '<p class="muted">Feito</p>' : ''}${t.error ? `<p class="muted">${escape(t.error)}</p>` : ''}`
 
 export const ask: Widget = {
   name: 'Pergunte ao Claude',
@@ -124,7 +130,7 @@ export const ask: Widget = {
   },
   render(design) {
     const agent = design === 'agente'
-    if (turns.length || agent) return `<div class="stack ask"><div class="row"><b>${agent ? 'Sherex' : 'Claude'}</b><span class="ask-tools"><button data-ask="open" title="Abrir a sessão completa" ${turns.length ? '' : 'disabled'} aria-label="Abrir a sessão completa">${icon('M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9')}</button>${agent ? `<button data-ask="clear" title="Nova conversa" aria-label="Nova conversa" ${turns.length ? '' : 'disabled'}>${icon('M8 3v10M3 8h10')}</button><button data-ask="hide" title="Recolher" aria-label="Recolher">${icon('M4 10l4-4 4 4')}</button>` : `<button data-ask="clear" title="Fechar conversa" aria-label="Fechar conversa">${icon('M4 4l8 8M12 4l-8 8')}</button>`}</span></div>
+    if (turns.length || agent) return `<div class="stack ask"><div class="row"><b>${agent ? 'Sherex' : 'Claude'}</b><span class="ask-tools"><button data-ask="open" title="Abrir a sessão completa" ${turns.length ? '' : 'disabled'} aria-label="Abrir a sessão completa">${icon('M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9')}</button>${agent ? `<button data-ask="speech" title="Volume da voz" aria-label="Volume da voz">${icon('M2.5 6.2v3.6h2.3L8 12.6V3.4L4.8 6.2zM10.3 6.2a2.6 2.6 0 0 1 0 3.6M12.2 4.4a5.2 5.2 0 0 1 0 7.2')}</button><button data-ask="clear" title="Nova conversa" aria-label="Nova conversa" ${turns.length ? '' : 'disabled'}>${icon('M8 3v10M3 8h10')}</button><button data-ask="hide" title="Recolher" aria-label="Recolher">${icon('M4 10l4-4 4 4')}</button>` : `<button data-ask="clear" title="Fechar conversa" aria-label="Fechar conversa">${icon('M4 4l8 8M12 4l-8 8')}</button>`}</span></div>${agent ? '<label class="slide ask-speech"><span class="muted">Voz</span><input type="range" min="0" max="100" data-speech aria-label="Volume da voz"><span class="num muted"></span></label>' : ''}
       ${agent && !turns.length ? `<div class="hello"><p>Oi! Em que posso ajudar?</p><p class="muted">Peça, por exemplo, para abrir suas sessões ou um projeto.</p></div>` : '<div class="scroll" aria-live="polite"></div>'}<p class="ask-notice muted"></p>${field(turns.length ? 'Continuar a conversa' : agent ? 'Peça ao Sherex' : 'Pergunte ao Claude', !agent)}</div>`
     return `<div class="ask bar">${field('Pergunte ao Claude')}</div>`
   },
@@ -133,9 +139,14 @@ export const ask: Widget = {
     if (!card) {
       card = el
       el.addEventListener('click', e => { const b = (e.target as Element).closest<HTMLElement>('[data-ask]'); if (b) act(b.dataset.ask!); const link = (e.target as Element).closest<HTMLElement>('[data-link]')?.dataset.link; if (link) openLink(link) })
+      el.addEventListener('input', e => { const bar = e.target as HTMLInputElement; if (bar.dataset.speech === undefined) return; speech = bar.valueAsNumber; mark(bar); agentSpeech(speech) })
       el.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target instanceof HTMLTextAreaElement) { e.preventDefault(); submit() } })
     }
     el.classList.toggle('busy', busy)
+    el.classList.toggle('voicing', voicing)
+    el.querySelector('[data-ask="speech"]')?.setAttribute('aria-pressed', String(voicing))
+    const bar = el.querySelector<HTMLInputElement>('[data-speech]')
+    if (bar) { bar.value = String(speech); mark(bar) }
     el.classList.toggle('hearing', hearing === 'on')
     el.classList.toggle('writing', hearing === 'wait')
     const box = input()

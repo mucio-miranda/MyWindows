@@ -1,6 +1,6 @@
 //! Fundos animados. Cada um é um projeto de outra pessoa, baixado da fonte dela para a pasta de dados do app,
 //! nunca guardado neste repositório. A biblioteca entende os fundos web feitos para o Lively Wallpaper.
-use crate::{game, config, wallpaper::{self, Screen}, App};
+use crate::{game, config, intro, wallpaper::{self, Screen}, App};
 use serde::Serialize;
 use std::{collections::HashMap, fs, io::Read, os::windows::process::CommandExt, path::{Path, PathBuf}, process::Command, sync::{atomic::{AtomicBool, Ordering}, Mutex}, thread, time::Duration};
 use tauri::{http::{Request, Response}, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -11,8 +11,8 @@ use windows::{
         Graphics::{Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS}, Gdi::ScreenToClient},
         System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_APARTMENTTHREADED},
         UI::{Shell::{Common::COMDLG_FILTERSPEC, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH}, WindowsAndMessaging::{
-            EnumWindows, FindWindowExW, FindWindowW, GetParent, GetWindowLongPtrW, IsIconic, IsWindowVisible, SendMessageTimeoutW, SetLayeredWindowAttributes,
-            SetParent, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE, LWA_ALPHA, SMTO_NORMAL, SWP_NOACTIVATE, SWP_SHOWWINDOW, WS_CHILD, WS_EX_LAYERED,
+            EnumWindows, GetLayeredWindowAttributes, FindWindowExW, FindWindowW, GetParent, GetWindowLongPtrW, IsIconic, IsWindowVisible, SendMessageTimeoutW, SetLayeredWindowAttributes,
+            SetParent, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE, HWND_BOTTOM, LWA_ALPHA, SMTO_NORMAL, SWP_NOACTIVATE, SWP_SHOWWINDOW, WS_CHILD, WS_EX_LAYERED,
             WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
         }},
     },
@@ -199,6 +199,8 @@ pub fn serve(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
         let root = root(app)?.canonicalize().ok()?;
         let path = root.join(request.uri().path().trim_start_matches('/')).canonicalize().ok()?;
         if !path.starts_with(&root) { return None }
+        // A cena sempre abre com a imagem de fábrica do projeto. No lugar dela vai a foto escolhida, senão a outra pisca na tela.
+        let path = if ["rain/media/image.webp", "rain/assets/temp_background.webp"].iter().any(|p| path.ends_with(p)) { picture(app, &chosen(app)).unwrap_or(path) } else { path };
         let kind = match path.extension()?.to_str()?.to_lowercase().as_str() {
             "html" => "text/html", "js" | "mjs" => "text/javascript", "css" => "text/css", "json" => "application/json", "jpg" | "jpeg" => "image/jpeg",
             "png" => "image/png", "webp" => "image/webp", "svg" => "image/svg+xml", "webm" => "video/webm", "mp4" => "video/mp4", "wasm" => "application/wasm", _ => "text/plain",
@@ -219,11 +221,19 @@ const START: &str = r#"(() => {
   window.requestAnimationFrame = f => { held.push(f); plan(); return held.length }
   window.__rest = on => { rest = on; plan() }
   window.__set = all => { const go = () => { if (typeof livelyPropertyListener !== 'function' || !window.__ready) return setTimeout(go, 100); for (const [k, v] of all) if (last[k] !== v) livelyPropertyListener(k, last[k] = v) }; go() }
-  document.addEventListener('sceneLoaded', () => { window.__ready = true })
+  document.addEventListener('sceneLoaded', () => { window.__ready = true; setTimeout(() => next(() => next(() => { document.title = 'pronto' })), 900) })
+  // A foto parada cobre a cena até ela estar no lugar, e então se dissolve.
+  let photo
+  window.__still = src => document.addEventListener('DOMContentLoaded', () => { photo = document.createElement('div'); photo.style.cssText = 'position:fixed;inset:0;z-index:2147483647;transition:opacity .9s;background:center/cover url(' + JSON.stringify(src) + ')'; document.body.append(photo) })
+  window.__reveal = () => { if (!photo) return; photo.style.opacity = 0; setTimeout(() => photo.remove(), 1000) }
 })()"#;
 
+fn media(app: &AppHandle, live: &config::Live) -> String {
+    picture(app, live).and_then(|p| Some(format!("../images/{}", p.file_name()?.to_str()?))).unwrap_or_else(|| "media/image.webp".into())
+}
+
 fn settings(app: &AppHandle, live: &config::Live) -> String {
-    let image = picture(app, live).and_then(|p| Some(format!("../images/{}", p.file_name()?.to_str()?))).unwrap_or_else(|| "media/image.webp".into());
+    let image = media(app, live);
     let all = serde_json::json!([["debug", false], ["fpsLock", false], ["mediaSelect", image], ["rainIntensity", live.amount], ["rainSpeed", 25], ["brightness", 85], ["blurIntensity", 35], ["lightningChk", live.lightning]]);
     format!("window.__set({all})")
 }
@@ -244,13 +254,58 @@ unsafe fn under_icons(hwnd: HWND, r: &RECT) -> bool {
     };
     let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
     SetWindowLongPtrW(hwnd, GWL_STYLE, style & !(WS_POPUP.0 as isize) | WS_CHILD.0 as isize);
-    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | (WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT).0 as isize);
-    let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
     if SetParent(hwnd, Some(home)).is_err() { return false }
     let mut p = POINT { x: r.left, y: r.top };
     let _ = ScreenToClient(home, &mut p);
     // Logo atrás dos ícones e à frente do papel de parede comum.
-    SetWindowPos(hwnd, icons, p.x, p.y, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW).is_ok()
+    let placed = SetWindowPos(hwnd, icons, p.x, p.y, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW).is_ok();
+    // Só aparece já no lugar.
+    let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
+    placed
+}
+
+/// Do tamanho do monitor, atrás de tudo e transparente, para a cena se desenhar antes de entrar no lugar.
+unsafe fn prepare(hwnd: HWND, r: &RECT) {
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | (WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT).0 as isize);
+    let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA);
+    let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+/// Ainda está se desenhando?
+fn waiting(hwnd: HWND) -> bool {
+    let mut alpha = 255u8;
+    let _ = unsafe { GetLayeredWindowAttributes(hwnd, None, Some(&mut alpha), None) };
+    alpha == 0
+}
+
+fn appear(w: &WebviewWindow, r: &RECT) {
+    let Ok(hwnd) = w.hwnd().map(|h| HWND(h.0 as _)) else { return };
+    if !waiting(hwnd) { return }
+    if !unsafe { under_icons(hwnd, r) } { eprintln!("o fundo não coube atrás dos ícones") }
+    intro::ready(w.label());
+    MOVED.store(true, Ordering::Relaxed);
+    thread::sleep(Duration::from_millis(150));
+    let _ = w.eval("window.__reveal && window.__reveal()");
+}
+
+/// O papel de parede do Windows vira a foto da cena: é ele que aparece ao ligar e enquanto o app abre. Sem cena, volta o da pessoa.
+fn still(app: &AppHandle, image: Option<PathBuf>) {
+    static LAST: Mutex<Option<Option<PathBuf>>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap();
+    if last.as_ref() == Some(&image) { return }
+    let Some(note) = root(app).map(|r| r.join("windows.json")) else { return };
+    let kept = fs::read(&note).ok().and_then(|b| serde_json::from_slice::<wallpaper::Kept>(&b).ok());
+    let ok = match (&image, kept) {
+        (Some(p), kept) => match wallpaper::replace(p) {
+            // Só o que era da pessoa é guardado, nunca uma foto nossa.
+            Ok(Some(was)) if kept.is_none() => serde_json::to_vec(&was).is_ok_and(|b| keep(&note, &b).is_ok()) || { let _ = wallpaper::restore(&was); false },
+            Ok(_) => true,
+            Err(_) => false,
+        },
+        (None, Some(was)) => wallpaper::restore(&was).is_ok() && fs::remove_file(&note).is_ok(),
+        _ => true,
+    };
+    if ok { *last = Some(image) } else { eprintln!("o papel de parede do Windows não mudou") }
 }
 
 static OPEN: Mutex<Option<(String, String)>> = Mutex::new(None);
@@ -262,11 +317,12 @@ pub fn sync(app: &AppHandle) {
     let _one = ONE.lock().unwrap();
     let live = chosen(app);
     let scene = scene(&live.scene).filter(|s| ready(app, s));
+    still(app, scene.and_then(|_| picture(app, &live)));
     let screens = if scene.is_some() { wallpaper::screens().unwrap_or_default() } else { vec![] };
     let place = scene.map(|s| format!("{}{:?}", s.id, screens.iter().map(|s| (s.x, s.y, s.width, s.height)).collect::<Vec<_>>()));
     let set = scene.map(|_| settings(app, &live)).unwrap_or_default();
     let walls: Vec<_> = app.webview_windows().into_iter().filter(|(l, _)| l.starts_with(WALL)).collect();
-    let alive = walls.iter().all(|(_, w)| w.hwnd().is_ok_and(|h| unsafe { GetParent(HWND(h.0 as _)) }.is_ok()));
+    let alive = walls.iter().all(|(_, w)| w.hwnd().is_ok_and(|h| waiting(HWND(h.0 as _)) || unsafe { GetParent(HWND(h.0 as _)) }.is_ok()));
     let mut open = OPEN.lock().unwrap();
     if open.as_ref().map(|o| &o.0) == place.as_ref() && alive && walls.len() == screens.len() {
         if let Some(o) = open.as_mut().filter(|o| o.1 != set) {
@@ -280,13 +336,20 @@ pub fn sync(app: &AppHandle) {
     let had = open.take().is_some();
     if let (Some(s), Some(place)) = (scene, place) {
         for (i, m) in screens.iter().enumerate() {
+            let r = RECT { left: m.x, top: m.y, right: m.x + m.width, bottom: m.y + m.height };
             let Ok(url) = format!("wall://localhost/{}/index.html", s.id).parse() else { return };
             let made = WebviewWindowBuilder::new(app, format!("{WALL}{i}"), WebviewUrl::CustomProtocol(url)).title("MyWindows fundo")
                 .decorations(false).shadow(false).resizable(false).skip_taskbar(true).focused(false).visible(false)
-                .inner_size(320.0, 180.0).initialization_script(format!("{START};{set}")).build();
+                .inner_size(320.0, 180.0).initialization_script(format!("{START};window.__still({});{set}", serde_json::json!(media(app, &live))))
+                .on_document_title_changed(move |w, title| if title == "pronto" { thread::spawn(move || appear(&w, &r)); }).build();
             let Ok(w) = made else { eprintln!("o fundo não abriu"); continue };
-            let r = RECT { left: m.x, top: m.y, right: m.x + m.width, bottom: m.y + m.height };
-            if !w.hwnd().is_ok_and(|h| unsafe { under_icons(HWND(h.0 as _), &r) }) { eprintln!("o fundo não coube atrás dos ícones") }
+            // Uma cena que não avisa que está pronta aparece mesmo assim.
+            let late = w.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_secs(10));
+                appear(&late, &r);
+            });
+            if let Ok(h) = w.hwnd() { unsafe { prepare(HWND(h.0 as _), &r) } }
         }
         *open = Some((place, set));
         MOVED.store(true, Ordering::Relaxed);

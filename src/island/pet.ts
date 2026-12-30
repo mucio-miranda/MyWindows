@@ -31,7 +31,7 @@ addEventListener('click', e => { if (carried && e.detail) { carried = false; e.s
 addEventListener('contextmenu', e => e.preventDefault())
 
 requestAnimationFrame(async () => {
-  const was = await invoke<{ mood: string; open: boolean; unread: boolean; held: boolean }>('pet_ready')
+  const was = await invoke<{ mood: string; call: string; open: boolean; unread: boolean; held: boolean }>('pet_ready')
   pet.restore(was)
   hold(was.held)
 })

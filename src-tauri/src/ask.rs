@@ -6,7 +6,7 @@ use std::{
     env,
     io::{BufRead, BufReader, Read, Write},
     os::windows::process::CommandExt,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::Mutex,
     thread,
@@ -32,7 +32,7 @@ fn home() -> Result<PathBuf, String> {
     env::var_os("USERPROFILE").map(PathBuf::from).ok_or_else(|| "pasta do usuário não encontrada".into())
 }
 
-fn program() -> Result<PathBuf, String> {
+pub fn program() -> Result<PathBuf, String> {
     let native = home()?.join(".local/bin/claude.exe");
     let path = env::var_os("PATH").unwrap_or_default();
     std::iter::once(native)
@@ -42,7 +42,7 @@ fn program() -> Result<PathBuf, String> {
 }
 
 /// Sem as variáveis de uma sessão do Claude Code que porventura tenha aberto o app.
-fn command(program: PathBuf) -> Result<Command, String> {
+pub fn command(program: PathBuf) -> Result<Command, String> {
     let mut c = Command::new(program);
     for (key, _) in env::vars_os() {
         if key.to_string_lossy().to_uppercase().starts_with("CLAUDE") {
@@ -107,7 +107,8 @@ pub async fn ask(window: WebviewWindow, text: String, model: String) -> Result<(
     if text.is_empty() || text.len() > 20_000 {
         return Err("Pergunta vazia ou longa demais.".into());
     }
-    if !["haiku", "sonnet", "opus"].contains(&model.as_str()) {
+    let model = if label == island::AGENT { agent::MODEL.to_string() } else { model };
+    if model != agent::MODEL && !["haiku", "sonnet", "opus"].contains(&model.as_str()) {
         return Err("modelo inválido".into());
     }
     let app = window.app_handle().clone();
@@ -123,7 +124,7 @@ pub async fn ask(window: WebviewWindow, text: String, model: String) -> Result<(
         c.args(["-p", "--strict-mcp-config", "--tools", "WebSearch"]);
         if label == island::AGENT {
             let [who, tools] = agent::prepare(&app, STYLE).ok_or("Não consegui preparar o Sherex.")?;
-            c.current_dir(who.parent().unwrap()).args(["--setting-sources", "", "--disable-slash-commands", "--allowedTools", "WebSearch", agent::TOOLS]);
+            c.env(agent::CHAT, "1").current_dir(who.parent().unwrap()).args(["--setting-sources", "", "--disable-slash-commands", "--allowedTools", "WebSearch", agent::TOOLS]);
             c.arg("--append-system-prompt-file").arg(who).arg("--mcp-config").arg(tools);
         } else {
             c.args(["--safe-mode", "--allowedTools", "WebSearch", "--append-system-prompt", STYLE]);
@@ -216,6 +217,20 @@ pub async fn ask_clear(window: WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
+/// "start" abre uma janela no terminal padrão. O app do Claude também exige um terminal, que se fecha sozinho.
+fn launch(dir: &Path, session: &str, desktop: bool) -> Result<(), String> {
+    let (size, extra) = if desktop { ("/min ", " --desktop") } else { ("", "") };
+    command("cmd.exe".into())?
+        .current_dir(dir)
+        .raw_arg(format!("/d /c start \"Claude\" {size}\"{}\" --resume {session}{extra}", program()?.display()))
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Abre a sessão no app do Claude. `session` já passou por `is_session`.
+pub fn desktop(dir: &Path, session: &str) -> Result<(), String> { launch(dir, session, true) }
+
 /// Abre a mesma conversa no terminal ou no app do Claude, já com todas as ferramentas.
 #[tauri::command]
 pub async fn ask_open(window: WebviewWindow, desktop: bool) -> Result<(), String> {
@@ -235,12 +250,7 @@ pub async fn ask_open(window: WebviewWindow, desktop: bool) -> Result<(), String
         forget(window.app_handle(), &label);
         return Ok(());
     }
-    // "start" abre uma janela no terminal padrão. O app do Claude também exige um terminal, que se fecha sozinho.
-    let (size, extra) = if desktop { ("/min ", " --desktop") } else { ("", "") };
-    command("cmd.exe".into())?
-        .raw_arg(format!("/d /c start \"Claude\" {size}\"{}\" --resume {session}{extra}", program()?.display()))
-        .spawn()
-        .map_err(|e| e.to_string())?;
+    launch(&home()?, &session, desktop)?;
     forget(window.app_handle(), &label);
     Ok(())
 }

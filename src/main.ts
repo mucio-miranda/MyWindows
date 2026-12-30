@@ -124,7 +124,7 @@ async function apply(next: Config) {
   Object.assign(root.dataset, { theme: config.theme, material, clear: config.glass < .4 })
   root.style.setProperty('--radius', `${corner(theme.radius)}px`)
   root.style.setProperty('--margin', `${MARGIN}px`)
-  if (isAgent) ask.configure!({ model: next.agent.model, place: next.agent.place })
+  if (isAgent) ask.configure!({ model: 'opus', place: next.agent.place })
   if (isWidget) {
     kind().configure?.(config.widgets[id].options, config)
     await measure()

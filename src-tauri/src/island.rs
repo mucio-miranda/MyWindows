@@ -141,6 +141,16 @@ pub fn mood(app: &AppHandle, label: &str, mood: &str) {
 }
 static MOOD: Mutex<String> = Mutex::new(String::new());
 
+pub fn face(label: &str) -> bool { [ISLAND, PET].contains(&label) }
+
+/// Mostra um problema na conversa, que é onde a pessoa pode ler com calma.
+pub fn complain(app: &AppHandle, text: &str) {
+    let fresh = app.get_webview_window(AGENT).is_none();
+    open(app);
+    if fresh { thread::sleep(Duration::from_millis(1500)) }
+    let _ = app.emit_to(AGENT, "voice", json!({ "error": text }));
+}
+
 pub fn feeling() -> String { Some(MOOD.lock().unwrap().clone()).filter(|m| !m.is_empty()).unwrap_or("idle".into()) }
 
 /// O mascote é o mesmo na ilha e fora dela: os dois ouvem tudo.
@@ -529,14 +539,13 @@ pub fn hide(app: &AppHandle) {
     faces(app, "open", json!(false));
 }
 
-/// Clique no mascote abre ou recolhe a conversa; com `talk`, já começa ouvindo.
+/// Clique no mascote abre ou recolhe a conversa.
 #[tauri::command]
-pub async fn agent_open(window: WebviewWindow, talk: bool) -> Result<(), String> {
-    if ![ISLAND, PET].contains(&window.label()) { return Err("indisponível nesta janela".into()) }
+pub async fn agent_open(window: WebviewWindow) -> Result<(), String> {
+    if !face(window.label()) { return Err("indisponível nesta janela".into()) }
     let app = window.app_handle();
     let visible = app.get_webview_window(AGENT).is_some_and(|w| w.is_visible().unwrap_or(false));
-    if visible && !talk { hide(app); return Ok(()) }
-    if talk { self::talk(app) } else { open(app) }
+    if visible { hide(app) } else { open(app) }
     Ok(())
 }
 

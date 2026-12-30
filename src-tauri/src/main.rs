@@ -5,11 +5,13 @@ mod apps;
 mod ask;
 mod bar;
 mod behind;
+mod call;
 mod claude;
 mod config;
 mod cursors;
 mod dock;
 mod game;
+mod intro;
 mod island;
 mod live;
 mod mods;
@@ -184,8 +186,8 @@ fn main() {
             ask::ask, ask::ask_stop, ask::ask_clear, ask::ask_open, ask::open_link,
             cursors::save_cursor, cursors::set_cursors, cursors::get_cursors,
             mods::get_mods, mods::get_catalog, mods::change_mods,
-            island::agent_open, island::agent_ready, island::island_shape, island::island_state, island::island_act, island::sheet_open, island::sheet_ready, system::find_city, system::media_cover, system::pick_output, system::join_wifi,
-            apps::apps_list, apps::app_icon, apps::app_open, apps::power, notes::notes_list, dock::dock_items, dock::dock_shape, dock::dock_act, dock::dock_icon, dock::dock_windows, dock::dock_preview, trash::trash_count, trash::trash_icon, trash::trash_act, tray::tray_items, tray::tray_icon, tray::tray_click, spot::drag_spot, pet::pet_grab, pet::pet_home, pet::pet_ready, live::live_list, live::live_picture, live::live_download, live::live_photo, live::live_own, voice::voice_ready, voice::voice_start, voice::voice_stop, playlist::spotify_until, playlist::spotify_connect, playlist::spotify_forget, playlist::spotify_act
+            island::agent_open, agent::agent_speech, island::agent_ready, island::island_shape, island::island_state, island::island_act, island::sheet_open, island::sheet_ready, system::find_city, system::media_cover, system::pick_output, system::join_wifi,
+            apps::apps_list, apps::app_icon, apps::app_open, apps::power, notes::notes_list, dock::dock_items, dock::dock_shape, dock::dock_act, dock::dock_icon, dock::dock_windows, dock::dock_preview, trash::trash_count, trash::trash_icon, trash::trash_act, tray::tray_items, tray::tray_icon, tray::tray_click, spot::drag_spot, call::call_toggle, intro::intro_ready, pet::pet_grab, pet::pet_home, pet::pet_ready, live::live_list, live::live_picture, live::live_download, live::live_photo, live::live_own, voice::voice_ready, voice::voice_start, voice::voice_stop, playlist::spotify_until, playlist::spotify_connect, playlist::spotify_forget, playlist::spotify_act
             ];
             run(call)
         })
@@ -225,6 +227,7 @@ fn main() {
                 .build(app)?;
 
             widgets::sync(&handle);
+            intro::start(handle.clone());
             island::start(handle.clone());
             bar::start(handle.clone());
             dock::start(handle.clone());
@@ -233,6 +236,7 @@ fn main() {
             game::start(handle.clone());
             claude::start(handle.clone());
             agent::start(handle.clone());
+            call::start(handle.clone());
             thread::spawn(move || watch(handle));
             Ok(())
         })

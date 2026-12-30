@@ -1,0 +1,11 @@
+.intro { position: fixed; inset: 0; opacity: 0; transition: opacity .35s; }
+.intro.in { opacity: 1; }
+.intro .hop { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px; animation: hop .62s cubic-bezier(.3, 0, .4, 1) infinite alternate; transform-origin: 50% 90%; }
+.intro .mascot { zoom: 2.6; left: 50%; top: 50%; margin: -20px; filter: drop-shadow(0 2px 5px rgb(0 0 0 / .35)); }
+.intro .floor { position: absolute; left: 50%; top: calc(50% + 62px); width: 74px; height: 9px; margin-left: -37px; border-radius: 50%; background: rgb(0 0 0 / .42); filter: blur(4px); animation: floor .62s cubic-bezier(.3, 0, .4, 1) infinite alternate; }
+.intro.go .hop { animation: leap .62s cubic-bezier(.5, 0, .75, 0) forwards; }
+.intro.go .floor { animation: none; opacity: 0; transition: opacity .25s .2s; }
+@keyframes hop { from { transform: translateY(0) scale(1.05, .94); } to { transform: translateY(-20px) scale(.98, 1.03); } }
+@keyframes floor { from { transform: scale(1); } to { transform: scale(.68); opacity: .55; } }
+@keyframes leap { 30% { transform: translateY(6px) scale(1.14, .82); opacity: 1; } to { transform: translateY(-150px) scale(.7, 1.1); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .intro .hop, .intro .floor { animation: none; } .intro.go { opacity: 0; } }

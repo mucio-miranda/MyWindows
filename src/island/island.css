@@ -35,18 +35,23 @@
 .mascot[data-mood="thinking"] .leg { animation: step .36s steps(2, jump-none) infinite alternate; }
 .mascot[data-mood="thinking"] .leg.b { animation-direction: alternate-reverse; }
 .mascot[data-mood="talking"] .body { animation: step .5s ease-in-out infinite alternate; }
-/* Gravando: o anel cresce com a voz, uma onda sai dele e o ponto vermelho fica aceso. */
+/* Um áudio só: ponto vermelho aceso enquanto grava. */
 .mascot svg { overflow: visible; }
-.mascot .air, .mascot .rec { opacity: 0; transition: opacity .18s; }
-.mascot .air circle { r: 7.3px; fill: none; stroke: #ff3b30; stroke-width: .6; }
+.mascot .rec, .mascot .talk { opacity: 0; transition: opacity .18s; }
 .mascot .rec { fill: #ff3b30; stroke: #fff; stroke-width: .6; }
-.mascot[data-mood="listening"]:not(.away) :is(.air, .rec) { opacity: 1; }
-.mascot[data-mood="listening"] .ring { stroke-width: calc(.45px + var(--level, 0) * .9px); transition: stroke-width .08s; }
-.mascot[data-mood="listening"] .wave { animation: wave 1.5s cubic-bezier(.2, .6, .4, 1) infinite; }
-.mascot[data-mood="listening"] .rec { animation: rec 1.5s ease-in-out infinite; }
-.is-pet .mascot .air circle { r: 9.6px; } .is-pet .mascot .rec { cx: 6.8px; cy: -6.8px; }
-@keyframes wave { from { transform: scale(.86); opacity: .9; } to { transform: scale(1.16); opacity: 0; } }
-@keyframes rec { 50% { opacity: .6; } }
+.mascot[data-mood="listening"]:not(.away) .rec { opacity: 1; animation: rec 1.5s ease-in-out infinite; }
+/* Modo voz: a etiqueta verde de chamada, com as barras em movimento. Chamando, ela só pulsa. */
+.mascot .talk { fill: #30d158; pointer-events: none; }
+.mascot .bar { fill: #fff; transform-box: fill-box; transform-origin: center; transform: scaleY(.4); }
+.mascot:not(.away):is([data-call="on"], [data-call="dialing"]) .talk { opacity: 1; }
+/* Em silêncio, as barras param e o selo se apaga um pouco: ele segue ouvindo, à espera do nome. */
+.mascot:not(.away)[data-call="quiet"] .talk { opacity: .45; }
+.mascot:not(.away)[data-call="dialing"] .talk { animation: rec 1s ease-in-out infinite; }
+.mascot[data-call="on"] .bar { animation: bar .62s ease-in-out infinite alternate; }
+.mascot[data-call="on"] .bar:nth-of-type(3) { animation-duration: .44s; } .mascot[data-call="on"] .bar:nth-of-type(4) { animation-duration: .78s; }
+.mascot:is([data-call="on"], [data-call="quiet"]) :is(.rec, .news) { opacity: 0; }
+@keyframes rec { 50% { opacity: .55; } }
+@keyframes bar { from { transform: scaleY(.3); } to { transform: scaleY(1); } }
 .mascot[data-mood="listening"] .arm { transform: translateY(-2px); }
 .mascot[data-mood="listening"] .body { transform: scale(calc(1 + var(--level, 0) * .22)); transition-duration: .08s; }
 /* Fora de casa, fica a silhueta; com ele por perto, a porta acende. */

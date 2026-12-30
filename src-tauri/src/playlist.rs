@@ -24,7 +24,7 @@ use windows::{
 };
 
 const SCOPES: &str = "user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative user-library-read user-library-modify";
-const API: &str = "https://api.spotify.com/v1/me";
+const API: &str = "https://api.spotify.com/v1";
 const TOKEN: &str = "https://accounts.spotify.com/api/token";
 const AGAIN: &str = "O Spotify não está conectado. A pessoa precisa conectar em Painel > Sherex > Spotify.";
 
@@ -101,7 +101,7 @@ impl<'a> Spotify<'a> {
     fn call(&mut self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
         for again in [true, false] {
             if self.login.until <= Utc::now().timestamp() { self.login.renew(self.dir)? }
-            let ask = ureq::request(method, &format!("{API}{path}")).timeout(Duration::from_secs(15)).set("Authorization", &format!("Bearer {}", self.login.access));
+            let ask = ureq::request(method, &format!("{API}{}{path}", if path.starts_with("/search") { "" } else { "/me" })).timeout(Duration::from_secs(15)).set("Authorization", &format!("Bearer {}", self.login.access));
             let reply = match &body { Some(b) => ask.send_json(b), None if method == "GET" => ask.call(), None => ask.set("Content-Length", "0").call() };
             return match reply {
                 Ok(r) => Ok(r.into_json().unwrap_or(Value::Null)),
@@ -154,15 +154,52 @@ fn choose(v: &Value, here: &str, any: bool) -> Option<String> {
     own.or_else(|| all.iter().find(|d| any && d["is_active"] == true)).and_then(|d| d["id"].as_str()).map(String::from)
 }
 
-pub fn play(dir: &Path, name: &str, shuffle: Option<bool>) -> Result<String, String> {
+/// Um resultado da busca: como dizer, o que tocar e, numa música, por qual faixa do álbum começar.
+#[derive(Debug, PartialEq)]
+struct Hit { name: String, label: String, context: String, first: Option<String> }
+
+/// Os resultados, com os de nome igual ao pedido na frente. A ordem do Spotify, por relevância, decide o resto.
+fn hits(v: &Value, kind: &str, wanted: &str) -> Vec<Hit> {
+    let mut all: Vec<_> = v[format!("{kind}s")]["items"].as_array().into_iter().flatten().filter_map(|x| {
+        let (name, uri) = (x["name"].as_str()?.to_string(), x["uri"].as_str()?.to_string());
+        let by = x["artists"][0]["name"].as_str().map(|a| format!(", de {a}")).unwrap_or_default();
+        // Dentro do álbum, a reprodução segue depois da música pedida.
+        let (context, first) = if kind == "track" { (x["album"]["uri"].as_str()?.to_string(), Some(uri)) } else { (uri, None) };
+        Some(Hit { label: format!("{name}{by}"), name, context, first })
+    }).collect();
+    all.sort_by_key(|h| agent::plain(&h.name) != agent::plain(wanted));
+    all
+}
+
+fn encode(text: &str) -> String {
+    text.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// Toca um artista, uma música, um álbum ou uma playlist da pessoa.
+pub fn play(dir: &Path, kind: &str, name: &str, by: &str, shuffle: Option<bool>) -> Result<String, String> {
+    if name.is_empty() && kind != "curtidas" { return Err("Faltou o nome.".into()) }
     let mut s = Spotify::open(dir)?;
-    let all = s.playlists()?;
-    let List { name: found, uri, .. } = agent::pick(&all, |p| &p.name, name).map_err(|e| format!("{e} Playlists da pessoa: {}.", all.iter().take(60).map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")))?;
+    let (said, body, others) = if kind == "curtidas" {
+        let me = s.call("GET", "", None)?;
+        ("as músicas curtidas".into(), json!({ "context_uri": format!("spotify:user:{}:collection", me["id"].as_str().ok_or("O Spotify respondeu algo inesperado.")?) }), String::new())
+    } else if kind == "playlist" {
+        let all = s.playlists()?;
+        let List { name: found, uri, .. } = agent::pick(&all, |p| &p.name, name).map_err(|e| format!("{e} Playlists da pessoa: {}. Se o nome for de banda, música ou álbum, tente de novo com o tipo certo.", all.iter().take(60).map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")))?;
+        (format!("a playlist {found}"), json!({ "context_uri": uri }), String::new())
+    } else {
+        let what = match kind { "artista" => "artist", "musica" => "track", "album" => "album", _ => return Err("Tipo desconhecido.".into()) };
+        let query = if by.is_empty() || what == "artist" { name.to_string() } else { format!("{name} {by}") };
+        let found = hits(&s.call("GET", &format!("/search?type={what}&limit=5&q={}", encode(&query)), None)?, what, name);
+        let mut found = found.into_iter();
+        let hit = found.next().ok_or("O Spotify não achou nada com esse nome. Talvez a transcrição tenha errado: tente o nome mais provável.")?;
+        let body = match &hit.first { Some(t) => json!({ "context_uri": hit.context, "offset": { "uri": t } }), None => json!({ "context_uri": hit.context }) };
+        (hit.label, body, format!(" Outros resultados: {}.", found.map(|h| h.label).collect::<Vec<_>>().join("; ")))
+    };
     let device = s.device()?;
-    s.call("PUT", &format!("/player/play?device_id={device}"), Some(json!({ "context_uri": uri })))?;
+    s.call("PUT", &format!("/player/play?device_id={device}"), Some(body))?;
     // Tocar já é o pedido feito; se só o aleatório falhar, a música continua.
     let mixed = shuffle.is_none_or(|on| s.call("PUT", &format!("/player/shuffle?state={on}&device_id={device}"), None).is_ok());
-    Ok(format!("Tocando a playlist {found}.{}", if mixed { "" } else { " Não consegui mudar o modo aleatório." }))
+    Ok(format!("Tocando {said}.{}{others}", if mixed { "" } else { " Não consegui mudar o modo aleatório." }))
 }
 
 // O player da ilha
@@ -400,6 +437,15 @@ pub async fn spotify_forget(window: WebviewWindow) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_asked_name_comes_first() {
+        let v = json!({ "artists": { "items": [{ "name": "Geese Howard", "uri": "spotify:artist:1" }, { "name": "Geese", "uri": "spotify:artist:2" }] },
+            "tracks": { "items": [{ "name": "Taxes", "uri": "spotify:track:3", "artists": [{ "name": "Geese" }], "album": { "uri": "spotify:album:4" } }] } });
+        assert_eq!(hits(&v, "artist", "geese")[0].context, "spotify:artist:2");
+        assert_eq!(hits(&v, "track", "taxes"), [Hit { name: "Taxes".into(), label: "Taxes, de Geese".into(), context: "spotify:album:4".into(), first: Some("spotify:track:3".into()) }]);
+        assert_eq!(encode("São & x"), "S%C3%A3o%20%26%20x");
+    }
 
     #[test]
     fn pkce_matches_the_standard() {

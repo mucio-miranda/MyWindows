@@ -1,4 +1,4 @@
-use crate::{dock, live, behind, island, App};
+use crate::{dock, live, behind, intro, island, App};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::{
     core::w,
@@ -25,7 +25,7 @@ pub fn sync(app: &AppHandle) {
     let widgets = app.state::<App>().config.lock().unwrap().widgets.clone();
     for (label, window) in app.webview_windows() {
         let id = label.strip_prefix(EDIT).unwrap_or(&label);
-        if label != PANEL && !dock::is(&label) && !label.starts_with(live::WALL) && !island::own(&label) && !widgets.contains_key(id) {
+        if label != PANEL && label != intro::INTRO && !dock::is(&label) && !label.starts_with(live::WALL) && !island::own(&label) && !widgets.contains_key(id) {
             let _ = window.destroy();
         }
     }
@@ -59,6 +59,13 @@ pub fn hidden(app: &AppHandle, label: &str, size: (f64, f64)) {
         Ok(w) => if !w.hwnd().is_ok_and(|h| behind::exclude(h.0 as _)) { eprintln!("{label} não saiu da captura de tela") },
         Err(e) => eprintln!("não abriu {label}: {e}"),
     }
+}
+
+/// O mascote da abertura, no meio da tela principal. Os cliques passam por ele.
+pub fn intro(app: &AppHandle) {
+    let made = base(app, intro::INTRO, "MyWindows").inner_size(320.0, 380.0).center().skip_taskbar(true).always_on_top(true).focused(false).build()
+        .and_then(|w| { w.set_ignore_cursor_events(true)?; w.show() });
+    if let Err(e) = made { eprintln!("a abertura não apareceu: {e}") }
 }
 
 fn create(app: &AppHandle, id: &str, saved: Option<(i32, i32)>) -> tauri::Result<()> {

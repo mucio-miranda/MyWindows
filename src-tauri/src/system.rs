@@ -17,7 +17,7 @@ use windows::{
         System::Com::STGM_READ,
         UI::WindowsAndMessaging::{SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE},
         Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTOPRIMARY},
-        Media::Audio::{eCapture, eCommunications, eConsole, eMultimedia, eRender, EDataFlow, ERole, DEVICE_STATE_ACTIVE, Endpoints::IAudioEndpointVolume, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator},
+        Media::Audio::{eCapture, eCommunications, eConsole, eMultimedia, eRender, EDataFlow, ERole, DEVICE_STATE_ACTIVE, Endpoints::{IAudioEndpointVolume, IAudioMeterInformation}, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator},
         System::{
             Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED},
             Performance::{PdhAddEnglishCounterW, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY},
@@ -383,7 +383,8 @@ pub fn press(keys: &[u16]) {
 }
 
 /// O som comandado pelo agente, com ações sem ida e volta: "pausar" nunca volta a tocar.
-pub fn remote(action: &str, value: Option<f64>) -> std::result::Result<(), String> {
+/// Com `more`, o valor soma ao volume de agora em vez de substituí-lo.
+pub fn remote(action: &str, value: Option<f64>, more: bool) -> std::result::Result<(), String> {
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     match action {
         "tocar" => session().and_then(|s| s.TryPlayAsync()?.get()).map(drop),
@@ -391,11 +392,34 @@ pub fn remote(action: &str, value: Option<f64>) -> std::result::Result<(), Strin
         "proxima" => session().and_then(|s| s.TrySkipNextAsync()?.get()).map(drop),
         "anterior" => session().and_then(|s| s.TrySkipPreviousAsync()?.get()).map(drop),
         "volume" => {
-            let level = value.ok_or("Faltou o volume, de 0 a 100.")?.clamp(0.0, 100.0) as f32 / 100.0;
-            speaker().and_then(|s| unsafe { s.SetMasterVolumeLevelScalar(level, std::ptr::null())?; s.SetMute(level == 0.0, std::ptr::null()) })
+            let value = value.ok_or("Faltou o volume, de 0 a 100.")? as f32 / 100.0;
+            speaker().and_then(|s| unsafe { let level = (value + if more { s.GetMasterVolumeLevelScalar()? } else { 0.0 }).clamp(0.0, 1.0); s.SetMasterVolumeLevelScalar(level, std::ptr::null())?; s.SetMute(level == 0.0, std::ptr::null()) })
         }
         _ => return Err("ação desconhecida".into()),
     }.map_err(|_| "Nada está tocando agora.".into())
+}
+
+/// Os medidores do canal do Claude, para saber quando ele está falando.
+pub fn meters() -> Vec<IAudioMeterInformation> { channels("claude").unwrap_or_default().iter().filter_map(|c| c.cast().ok()).collect() }
+/// O medidor do microfone, para saber quando a pessoa está falando. Só o nível do som, nunca o som.
+pub fn ear() -> Option<IAudioMeterInformation> {
+    unsafe {
+        let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        all.GetDefaultAudioEndpoint(eCapture, eMultimedia).ok()?.Activate(CLSCTX_ALL, None).ok()
+    }
+}
+pub fn hearing(ear: &Option<IAudioMeterInformation>) -> bool { ear.as_ref().is_some_and(|m| unsafe { m.GetPeakValue() }.is_ok_and(|p| p > 0.01)) }
+pub fn sounding(all: &[IAudioMeterInformation]) -> bool { all.iter().any(|m| unsafe { m.GetPeakValue() }.is_ok_and(|p| p > 0.0005)) }
+
+/// A voz do Sherex sai pelo app do Claude, que tem um canal só dele no misturador do Windows.
+pub fn speech(level: i32, hush: bool) {
+    let want = level.clamp(0, 100) as f32 / 100.0;
+    for c in channels("claude").unwrap_or_default() {
+        unsafe {
+            if c.GetMasterVolume().is_ok_and(|now| (now - want).abs() > 0.005) { let _ = c.SetMasterVolume(want, std::ptr::null()); }
+            if c.GetMute().is_ok_and(|now| now.as_bool() != hush) { let _ = c.SetMute(hush, std::ptr::null()); }
+        }
+    }
 }
 
 pub fn act(app: &AppHandle, name: &str, amount: i32) -> std::result::Result<(), String> {

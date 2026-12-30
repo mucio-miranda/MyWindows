@@ -1,6 +1,6 @@
 //! O Sherex fora da ilha: uma janela pequena só com ele, que existe enquanto ele estiver solto.
 //! Arrastar o mascote tira ele de casa; soltar em cima da ilha devolve. A conversa fica ao lado dele.
-use crate::{game, island::{self, AGENT, ISLAND}, spot::{self, Monitor}, widgets, App};
+use crate::{call, game, island::{self, AGENT, ISLAND}, spot::{self, Monitor}, widgets, App};
 use serde_json::{json, Value};
 use std::{sync::{atomic::{AtomicBool, Ordering}, Mutex}, thread, time::Duration};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
@@ -197,7 +197,7 @@ pub async fn pet_ready(window: WebviewWindow) -> Result<Value, String> {
     let held = HELD.load(Ordering::Relaxed);
     if !held && out() { appear(app, &window) }
     let open = app.get_webview_window(AGENT).is_some_and(|w| w.is_visible().unwrap_or(false));
-    Ok(json!({ "mood": island::feeling(), "open": open, "unread": UNREAD.swap(false, Ordering::Relaxed), "held": held }))
+    Ok(json!({ "mood": island::feeling(), "call": call::state(), "open": open, "unread": UNREAD.swap(false, Ordering::Relaxed), "held": held }))
 }
 
 /// Olhos, tela cheia e mouse. Responde se o mouse está sobre ele.

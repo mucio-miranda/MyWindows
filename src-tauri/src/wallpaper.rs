@@ -1,9 +1,10 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
 use windows::{
-    core::{Result, PCWSTR, PWSTR},
+    core::{Result, HSTRING, PCWSTR, PWSTR},
     Win32::{
         System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED},
-        UI::Shell::{DesktopWallpaper, IDesktopWallpaper},
+        UI::Shell::{DesktopWallpaper, IDesktopWallpaper, DESKTOP_WALLPAPER_POSITION, DWPOS_FILL},
     },
 };
 
@@ -48,6 +49,39 @@ pub fn screens() -> Result<Vec<Screen>> {
             CoTaskMemFree(Some(id.0 as _));
         }
         Ok(list)
+    }
+}
+
+/// O papel de parede que a pessoa usava no Windows, para devolver.
+#[derive(Serialize, Deserialize)]
+pub struct Kept { position: i32, each: Vec<(String, String)> }
+
+/// Põe a imagem em todos os monitores e devolve o que estava neles. Nada, se ela já estiver lá.
+pub fn replace(image: &Path) -> Result<Option<Kept>> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let desktop: IDesktopWallpaper = CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL)?;
+        let mut kept = Kept { position: desktop.GetPosition()?.0, each: Vec::new() };
+        for i in 0..desktop.GetMonitorDevicePathCount()? {
+            let id = take(desktop.GetMonitorDevicePathAt(i)?);
+            let before = desktop.GetWallpaper(&HSTRING::from(&id)).map(|p| take(p)).unwrap_or_default();
+            kept.each.push((id, before));
+        }
+        let new = image.to_string_lossy();
+        if kept.each.iter().all(|(_, p)| p.eq_ignore_ascii_case(&new)) { return Ok(None) }
+        desktop.SetPosition(DWPOS_FILL)?;
+        desktop.SetWallpaper(PCWSTR::null(), &HSTRING::from(image))?;
+        Ok(Some(kept))
+    }
+}
+
+pub fn restore(kept: &Kept) -> Result<()> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let desktop: IDesktopWallpaper = CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL)?;
+        desktop.SetPosition(DESKTOP_WALLPAPER_POSITION(kept.position))?;
+        for (id, path) in kept.each.iter().filter(|(_, p)| !p.is_empty()) { desktop.SetWallpaper(&HSTRING::from(id), &HSTRING::from(path))? }
+        Ok(())
     }
 }
 
