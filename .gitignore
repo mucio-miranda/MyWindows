@@ -6,3 +6,5 @@ src-tauri/gen/
 .impeccable/
 .env*
 *.log
+CLAUDE.local.md
+.local/
