@@ -4,6 +4,7 @@ mod agent;
 mod apps;
 mod ask;
 mod bar;
+mod browser;
 mod behind;
 mod call;
 mod claude;
@@ -27,6 +28,7 @@ mod tray;
 mod voice;
 mod wallpaper;
 mod widgets;
+mod youtube;
 
 use std::{collections::HashMap, sync::Mutex, thread, time::Duration};
 use tauri::{

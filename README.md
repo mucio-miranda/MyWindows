@@ -24,6 +24,8 @@ Uma peça de vidro com relógio, som, Spotify, apps, notificações, clima, Wi-F
 
 O agente da ilha, movido pelo Claude Code instalado no computador. Ele reabre as sessões do Claude Code que estavam abertas ao desligar, abre projetos no terminal, abre apps e sites, toca no Spotify suas músicas curtidas ou a banda, a música, o álbum ou a playlist que você pedir, controla o som e o volume da própria voz e guarda lembranças. Um trabalho longo, como uma pesquisa, vira uma sessão na pasta do projeto, já com o pedido entregue. As sessões abrem em abas do [Warp](https://www.warp.dev) ou, sem ele, no terminal padrão.
 
+No YouTube, ele busca e já dá play na aba aberta, seja vídeo ou playlist. Também mostra as abas do Chrome, vai até uma delas e manda recados para sessões do Claude Code que já estão abertas. No modo voz, pode ler e clicar em páginas pela extensão [Claude in Chrome](https://code.claude.com/docs/en/chrome), se ela estiver instalada.
+
 O que ele conhece fica em `%APPDATA%\local.mywindows\sherex`: `projetos.json` tem os projetos (na primeira vez, as pastas de Documentos com git ou Claude Code), `sobre.md` é um texto livre sobre você e `memoria.md` guarda as lembranças. Os trabalhos entregues ficam em `pedidos`.
 
 Para a música, é preciso ter Spotify Premium e criar um app gratuito no [Spotify for Developers](https://developer.spotify.com/dashboard), com o Redirect URI `http://127.0.0.1:43117/callback`. Depois, cole o Client ID em Painel > Sherex. A autorização vale por 6 meses.
@@ -118,7 +120,7 @@ Rust no sistema e TypeScript sem framework na interface.
 - Nenhum dado é coletado, e o projeto não tem servidor. As configurações ficam no computador, em `%APPDATA%\local.mywindows`.
 - O widget de uso lê o login do Claude Code e o envia só à Anthropic, para consultar o limite. Esse endereço não é documentado e pode deixar de funcionar.
 - As perguntas ao Claude contam no limite do seu plano. Dentro do widget, ele só pesquisa na web, sem acesso aos seus arquivos.
-- O Sherex não lê seus arquivos nem roda comandos livres: só usa as ferramentas dele. A cada pergunta, o Claude recebe os nomes e as pastas dos projetos, o `sobre.md` e a memória e, quando você pede, os títulos das sessões.
+- O Sherex é instruído a usar só as ferramentas dele, sem ler seus arquivos nem rodar comandos livres. No modo voz, soma a elas os recados entre sessões e a extensão do Chrome, que segue as permissões do Claude. A cada pergunta, o Claude recebe os nomes e as pastas dos projetos, o `sobre.md` e a memória e, quando você pede, os títulos das sessões, os nomes das abas do Chrome e o conteúdo da página em que ele for mexer.
 - O áudio avulso é transcrito no computador e descartado: só o texto vai para o Claude. No modo voz, quem ouve é o app do Claude, e o áudio da chamada vai para a Anthropic.
 - O acesso ao Spotify fica cifrado para a sua conta do Windows e só é enviado ao próprio Spotify. Ele permite ver suas playlists, aparelhos e músicas curtidas, salvar ou tirar a música atual e comandar a reprodução. As capas da fila vêm dos servidores do Spotify.
 - A ilha lê as notificações do banco local do Windows, só para mostrar. Do teclado, ela repara apenas na tecla Windows apertada sozinha, e dá para desligar isso.

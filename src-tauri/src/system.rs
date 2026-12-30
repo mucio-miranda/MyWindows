@@ -135,6 +135,35 @@ fn session() -> Result<Session> {
     own.map_or_else(|| all.GetCurrentSession(), Ok)
 }
 
+const BROWSERS: [&str; 7] = ["chrome", "msedge", "edge", "firefox", "brave", "opera", "vivaldi"];
+
+fn playing(s: &Session) -> bool { s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).is_ok_and(|p| p == Status::Playing) }
+
+/// Quem recebe um pedido por voz: o lugar que a pessoa disse ou, sem isso, o que está tocando. A ilha é outra história: mostra sempre o Spotify.
+fn target(place: &str) -> Result<Session> {
+    let all = Sessions::RequestAsync()?.get()?;
+    let list: Vec<Session> = all.GetSessions()?.into_iter().filter(|s| match place {
+        "spotify" => source(s).contains(SPOTIFY),
+        "navegador" => BROWSERS.iter().any(|b| source(s).contains(b)),
+        _ => true,
+    }).collect();
+    let current = all.GetCurrentSession().ok().map(|s| source(&s));
+    let best = list.iter().max_by_key(|s| (playing(s), Some(source(s)) == current)).cloned();
+    best.map_or_else(|| Err(windows::core::Error::empty()), Ok)
+}
+
+/// O nome do que está no navegador, para achar a aba dele.
+pub fn browser_title() -> Option<String> {
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    target("navegador").ok()?.TryGetMediaPropertiesAsync().ok()?.get().ok()?.Title().ok().map(|t| t.to_string())
+}
+
+/// Uma música nova em um lugar não toca junto com a do outro.
+pub fn hold(place: &str) {
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    if let Ok(s) = target(place) { if playing(&s) { let _ = s.TryPauseAsync().and_then(|o| o.get()); } }
+}
+
 /// Volume só do programa que está tocando, como no misturador do Windows.
 /// Um programa pode ter vários canais de som; todos mudam juntos.
 fn channels(source: &str) -> Result<Vec<ISimpleAudioVolume>> {
@@ -384,19 +413,19 @@ pub fn press(keys: &[u16]) {
 
 /// O som comandado pelo agente, com ações sem ida e volta: "pausar" nunca volta a tocar.
 /// Com `more`, o valor soma ao volume de agora em vez de substituí-lo.
-pub fn remote(action: &str, value: Option<f64>, more: bool) -> std::result::Result<(), String> {
+pub fn remote(action: &str, value: Option<f64>, more: bool, place: &str) -> std::result::Result<(), String> {
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     match action {
-        "tocar" => session().and_then(|s| s.TryPlayAsync()?.get()).map(drop),
-        "pausar" => session().and_then(|s| s.TryPauseAsync()?.get()).map(drop),
-        "proxima" => session().and_then(|s| s.TrySkipNextAsync()?.get()).map(drop),
-        "anterior" => session().and_then(|s| s.TrySkipPreviousAsync()?.get()).map(drop),
+        "tocar" => target(place).and_then(|s| s.TryPlayAsync()?.get()),
+        "pausar" => target(place).and_then(|s| s.TryPauseAsync()?.get()),
+        "proxima" => target(place).and_then(|s| s.TrySkipNextAsync()?.get()),
+        "anterior" => target(place).and_then(|s| s.TrySkipPreviousAsync()?.get()),
         "volume" => {
             let value = value.ok_or("Faltou o volume, de 0 a 100.")? as f32 / 100.0;
-            speaker().and_then(|s| unsafe { let level = (value + if more { s.GetMasterVolumeLevelScalar()? } else { 0.0 }).clamp(0.0, 1.0); s.SetMasterVolumeLevelScalar(level, std::ptr::null())?; s.SetMute(level == 0.0, std::ptr::null()) })
+            speaker().and_then(|s| unsafe { let level = (value + if more { s.GetMasterVolumeLevelScalar()? } else { 0.0 }).clamp(0.0, 1.0); s.SetMasterVolumeLevelScalar(level, std::ptr::null())?; s.SetMute(level == 0.0, std::ptr::null())?; Ok(true) })
         }
         _ => return Err("ação desconhecida".into()),
-    }.map_err(|_| "Nada está tocando agora.".into())
+    }.map_err(|_| "Nada está tocando agora.".to_string()).and_then(|done| if done { Ok(()) } else { Err("O programa que está tocando não aceitou esse comando.".into()) })
 }
 
 /// Os medidores do canal do Claude, para saber quando ele está falando.
