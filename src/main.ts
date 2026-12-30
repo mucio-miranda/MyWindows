@@ -9,6 +9,7 @@ import { renderEdit, startEdit } from './panel/edit'
 import { resolve } from './themes'
 import { fillSheet, renderSheet, startSheet } from './island/sheet'
 import { designOf, kinds } from './widgets'
+import { renderBrain, startBrain } from './brain'
 import { ask, talk } from './widgets/ask'
 
 /** Folga transparente em volta do cartão, onde cai a sombra. */
@@ -16,12 +17,12 @@ const MARGIN = 14
 const TOOLS = `<div class="tools"><button data-tool="settings" title="Ajustes" aria-label="Ajustes"><svg viewBox="0 0 16 16"><path d="M2 5h6M12 5h2M2 11h2M8 11h6"/><circle cx="10" cy="5" r="2"/><circle cx="6" cy="11" r="2"/></svg></button></div>`
 
 const win = getCurrentWindow(), label = win.label
-/** Cinco telas no mesmo código: o painel, a conversa do mascote, a folha da ilha, os ajustes de um widget e o próprio widget. */
-const isPanel = label === 'panel', isAgent = label === 'agent', isSheet = label === 'sheet', isEdit = label.startsWith('edit-'), isWidget = !isPanel && !isEdit && !isAgent && !isSheet
+/** Seis telas no mesmo código: o painel, o cérebro, a conversa do mascote, a folha da ilha, os ajustes de um widget e o próprio widget. */
+const isPanel = label === 'panel', isAgent = label === 'agent', isSheet = label === 'sheet', isBrain = label === 'brain', isEdit = label.startsWith('edit-'), isWidget = !isPanel && !isBrain && !isEdit && !isAgent && !isSheet
 const id = isEdit ? label.slice(5) : label
 const card = document.getElementById('card')!, root = document.documentElement
 const glass = new Glass(document.getElementById('glass') as HTMLCanvasElement, tone => { root.dataset.tone = tone })
-let config: Config, position = { x: 0, y: 0 }, frost = -1, queued = false
+let config: Config, position = { x: 0, y: 0 }, frost = -1, queued = false, full = false
 
 // Toda janela segue a aparência marcada no painel; só um widget pode ter material próprio.
 const look = () => resolve(config.theme, isWidget && config.widgets[id].material || isSheet && config.island.material || config.material, config.glass)
@@ -32,8 +33,21 @@ const corner = (radius: number) => isWidget && innerHeight - MARGIN * 2 <= 64 ? 
 function paint() {
   if (queued) return
   queued = true
-  requestAnimationFrame(() => { queued = false; const { theme, material } = look(); const radius = corner(theme.radius); glass.draw(radius === theme.radius ? material : { ...material, depth: 14 }, position, radius, MARGIN) })
+  requestAnimationFrame(() => { queued = false; const { theme, material } = look(); const radius = corner(theme.radius); glass.draw(radius === theme.radius ? material : { ...material, depth: 14 }, position, radius, full ? -40 : MARGIN) })
 }
+
+/** Em tela cheia o vidro passa das beiradas do monitor: sem margem, sem canto e sem fio de luz. */
+async function expand() {
+  full = await invoke<boolean>('full_window')
+  root.toggleAttribute('data-full', full)
+  root.style.setProperty('--margin', `${full ? 0 : MARGIN}px`)
+  root.style.setProperty('--radius', `${full ? 0 : corner(look().theme.radius)}px`)
+  paint()
+  card.querySelector('[data-action="full"]')?.setAttribute('aria-pressed', String(full))
+}
+
+/** Numa janela grande, recapturar o fundo a cada quadro pesa: com movimento contínuo atrás, bastam poucas vezes por segundo. */
+const slow = () => innerWidth * innerHeight > 6e5 ? 300 : 80
 
 /** Painel e ajustes flutuam sobre outros apps, então o vidro deles acompanha o que está atrás. */
 let live = !isWidget, fresh = true, rest = 0, streak = 0
@@ -49,7 +63,7 @@ async function follow() {
         // Parado, olha cada vez menos; no primeiro movimento volta ao ritmo cheio.
         streak = next ? streak + 1 : 0
         // Com um vídeo atrás, o vidro borrado não precisa do ritmo inteiro.
-        rest = next ? streak > 60 ? 80 : 33 : Math.min(250, rest + 25)
+        rest = next ? streak > (slow() > 80 ? 8 : 60) ? slow() : 33 : Math.min(slow() > 80 ? 400 : 250, rest + 25)
         if (next) { glass.setBackdrops([next]); paint() }
       } catch (e) {
         console.warn('sem fundo ao vivo, usando o papel de parede', e)
@@ -101,7 +115,7 @@ function render() {
 }
 
 function paintCard() {
-  const html = isPanel ? renderPanel(config) : isAgent ? ask.render('agente') : isSheet ? renderSheet(config) : isEdit ? renderEdit(id, config) : kind().render(design()) + (kind().tools === false ? '' : TOOLS)
+  const html = isPanel ? renderPanel(config) : isBrain ? renderBrain() : isAgent ? ask.render('agente') : isSheet ? renderSheet(config) : isEdit ? renderEdit(id, config) : kind().render(design()) + (kind().tools === false ? '' : TOOLS)
   if (html === shown) return
   shown = html
   const top = card.querySelector('.scroll')?.scrollTop ?? 0
@@ -118,12 +132,12 @@ function paintCard() {
 }
 
 async function apply(next: Config) {
-  if (!isPanel && !isAgent && !isSheet && !(id in next.widgets)) return
+  if (!isPanel && !isBrain && !isAgent && !isSheet && !(id in next.widgets)) return
   config = next
   const { theme, id: material, frost: soft } = look()
   Object.assign(root.dataset, { theme: config.theme, material, clear: config.glass < .4 })
-  root.style.setProperty('--radius', `${corner(theme.radius)}px`)
-  root.style.setProperty('--margin', `${MARGIN}px`)
+  root.style.setProperty('--radius', `${full ? 0 : corner(theme.radius)}px`)
+  root.style.setProperty('--margin', `${full ? 0 : MARGIN}px`)
   if (isAgent) ask.configure!({ model: 'opus', place: next.agent.place })
   if (isWidget) {
     kind().configure?.(config.widgets[id].options, config)
@@ -138,14 +152,20 @@ async function apply(next: Config) {
 }
 
 card.addEventListener('mousedown', e => {
-  if (e.button === 0 && !(e.target as Element).closest('button, input, textarea, .scroll')) win.startDragging()
+  if (e.button !== 0 || (e.target as Element).closest('button, input, textarea, .scroll')) return
+  if ((isPanel || isBrain) && e.detail === 2) expand()
+  else if (!full) win.startDragging()
 })
 addEventListener('contextmenu', e => { e.preventDefault(); if (isWidget) openEdit(id) })
-addEventListener('resize', () => { root.style.setProperty('--radius', `${corner(look().theme.radius)}px`); paint() })
-addEventListener('keydown', e => { if (e.key === 'Escape') closeWindow() })
+addEventListener('resize', () => { root.style.setProperty('--radius', `${full ? 0 : corner(look().theme.radius)}px`); paint() })
+addEventListener('keydown', e => {
+  if (e.key === 'F11' && (isPanel || isBrain)) { e.preventDefault(); expand() }
+  if (e.key === 'Escape') full ? expand() : closeWindow()
+})
+if (isPanel || isBrain) card.addEventListener('click', e => { if ((e.target as Element).closest('[data-action="full"]')) expand() })
 
 position = await win.outerPosition()
-win.onMoved(e => { position = e.payload; rest = 0; paint() })
+win.onMoved(e => { position = e.payload; rest = streak = 0; paint() })
 listen('wallpaper', reloadWallpaper)
 onConfig(apply)
 await apply(await getConfig())
@@ -159,6 +179,7 @@ if (isWidget) {
   })
 } else {
   if (isPanel) startPanel(card, () => config, render)
+  else if (isBrain) startBrain(card)
   else if (isAgent) {
     ask.start(render)
     agentReady().then(spoken => { if (spoken) talk() })

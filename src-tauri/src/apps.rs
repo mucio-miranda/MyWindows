@@ -160,19 +160,31 @@ pub async fn app_icon(window: WebviewWindow, id: String) -> std::result::Result<
 }
 
 #[tauri::command]
-pub async fn app_open(window: WebviewWindow, id: String) -> std::result::Result<(), String> {
+pub async fn app_open(window: WebviewWindow, id: String, admin: Option<bool>) -> std::result::Result<(), String> {
     only_sheet(&window)?;
     name(&id).ok_or("Esse app não está no computador.")?;
-    let result = launch(&id);
+    let result = if admin == Some(true) { launch_admin(&id) } else { launch(&id) };
     island::sheet_close(tauri::Manager::app_handle(&window));
     result
 }
 
 /// Abre um app da lista ou, para quem não tem atalho, o próprio programa.
 pub fn launch(id: &str) -> std::result::Result<(), String> {
+    if run(id, false) > 32 { Ok(()) } else { Err("O Windows não abriu o app.".into()) }
+}
+
+/// Abre como administrador. Quem autoriza é a pessoa, na confirmação do próprio Windows.
+pub fn launch_admin(id: &str) -> std::result::Result<(), String> {
+    match run(id, true) {
+        // 5 é a confirmação recusada: não é defeito.
+        5 | 33.. => Ok(()),
+        _ => Err("Esse app não abre como administrador.".into()),
+    }
+}
+
+fn run(id: &str, admin: bool) -> isize {
     let what = if by_id(id).is_some() { format!("shell:AppsFolder\\{id}") } else { id.to_string() };
-    let ok = shell(move || unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(what), None, None, SW_SHOWNORMAL).0 as isize > 32 });
-    if ok == Some(true) { Ok(()) } else { Err("O Windows não abriu o app.".into()) }
+    shell(move || unsafe { ShellExecuteW(None, if admin { w!("runas") } else { w!("open") }, &HSTRING::from(what), None, None, SW_SHOWNORMAL).0 as isize }).unwrap_or(0)
 }
 
 /// Largura, altura e pixels do ícone de um app no tamanho pedido.

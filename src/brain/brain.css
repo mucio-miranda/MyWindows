@@ -1,0 +1,54 @@
+.brain { grid-template-columns: 190px minmax(0, 1fr); }
+.brain nav { min-height: 0; } .brain nav strong { flex: none; }
+.brain nav .scroll { display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+.brain nav button { flex: none; height: 34px; justify-content: space-between; text-align: left; }
+.brain nav button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brain small { font-size: 12px; } .brain nav small, .brain-list > .choices small { opacity: .7; }
+.brain nav h2 { margin: 16px 0 4px 12px; }
+.brain-group { flex: none; display: flex; align-items: center; justify-content: space-between; margin-top: 14px; } .brain nav .brain-group h2 { margin: 0 0 0 12px; }
+.brain nav .brain-group button { width: 26px; height: 26px; padding: 0; border-radius: 50%; justify-content: center; margin-right: 6px; background: none; } .brain nav .brain-group button:hover { background: var(--fill); } .brain nav .brain-group svg { width: 14px; }
+.brain nav .brain-new { flex: none; width: 100%; margin: 4px 0; }
+.brain .scroll { overflow-y: auto; } .brain .scroll::-webkit-scrollbar { display: none; }
+.brain .content { display: flex; flex-direction: column; gap: 14px; min-height: 0; min-width: 0; }
+.brain-top, .brain-top > span { display: flex; align-items: center; gap: 6px; } .brain-top > span { margin-right: 6px; }
+.brain-search { position: relative; flex: 1; pointer-events: auto; } .brain-search .search { padding-left: 40px; height: 36px; }
+.brain-search svg { position: absolute; left: 14px; top: 11px; width: 14px; pointer-events: none; }
+.brain svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.brain .pill { height: 30px; padding: 0 14px; border-radius: 99px; background: var(--fill); } .brain .pill:hover { background: var(--track); }
+.brain button:disabled { opacity: .4; }
+.turning svg { animation: turning 1s linear infinite; } @keyframes turning { to { rotate: 1turn; } }
+.brain-body { flex: 1; min-height: 0; display: flex; gap: 20px; }
+.brain-list { flex: 1; min-width: 0; padding: 4px; margin: -4px; }
+.brain-empty { padding: 32px 4px; display: grid; gap: 14px; }
+.brain-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 18px 14px; margin: 14px 0; }
+.brain-card { position: relative; display: grid; align-content: start; gap: 4px; text-align: left; border-radius: 14px; }
+.brain-card canvas, .brain-words { width: 100%; aspect-ratio: 4 / 5; border-radius: 14px; background: var(--fill); object-fit: cover; margin-bottom: 4px; transition: filter .16s; }
+.brain-card:hover canvas, .brain-card:hover .brain-words { filter: brightness(1.1); }
+.brain-words { padding: 14px; overflow: hidden; line-height: 1.45; overflow-wrap: anywhere; }
+.brain-card b { font-weight: 600; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.brain-card small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brain-card[aria-pressed="true"] > :first-child { outline: 2px solid var(--text); outline-offset: 2px; }
+.brain-card i { position: absolute; z-index: 1; top: 8px; left: 8px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: rgb(var(--ink)); color: var(--on-ink); box-shadow: 0 0 0 1px rgb(0 0 0 / .16); } .brain-card i svg { width: 14px; stroke-width: 2.2; }
+.brain-note { flex: 0 0 372px; display: flex; flex-direction: column; gap: 14px; padding-bottom: 4px; } .brain-note[hidden] { display: none; }
+.brain-note > * { flex: none; } .brain-note h1 { font-size: 18px; line-height: 1.3; overflow-wrap: anywhere; }
+.brain-note .row > .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brain .brain-note > .row:first-child { padding: 0; } .brain-steps { display: flex; gap: 6px; }
+.brain-shot { position: relative; } .brain-shot canvas { display: block; width: 100%; max-height: 300px; object-fit: contain; border-radius: 14px; background: var(--fill); }
+.brain-shot > div { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 8px; }
+.brain canvas.missing { visibility: hidden; }
+.brain .choices button { height: 30px; padding: 0 12px; }
+.brain-new { width: 122px; height: 30px; padding: 0 12px; font-size: 13px; }
+.brain .solid { height: 32px; padding: 0 16px; border-radius: 99px; background: rgb(var(--ink) / .92); color: var(--on-ink); font-weight: 600; text-shadow: none; } .brain-note > .solid { align-self: start; }
+.brain-note section > p { margin-top: 8px; }
+.brain-text { line-height: 1.5; user-select: text; overflow-wrap: anywhere; } .brain-text > * + * { margin-top: 8px; } .brain-text > * + h2 { margin-top: 16px; margin-bottom: 0; }
+.brain-text ul { padding-left: 16px; } .brain-text li + li { margin-top: 4px; } .brain-text code { font: 12px Consolas, monospace; }
+.brain-text .link { display: inline; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.brain-said, .brain-bulk { border-radius: 16px; background: var(--fill); }
+.brain-said { display: flex; align-items: center; gap: 14px; padding: 10px 16px; } .brain-said span { flex: 1; min-width: 0; } .brain-said button { font-weight: 600; } .brain-said button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.brain-said + .brain-bulk { margin-top: 8px; } .brain-bulk { display: grid; gap: 8px; padding: 14px 16px; } .brain-bulk h2 { margin: 4px 0 0; } .brain-bulk > .choices:last-of-type { margin-top: 6px; }
+[data-full] .brain { grid-template-columns: 230px minmax(0, 1fr); } [data-full] .brain-grid { grid-template-columns: repeat(auto-fill, minmax(184px, 1fr)); }
+[data-full] .brain-note { flex-basis: 480px; } [data-full] .brain-shot canvas { max-height: 460px; }
+@media (prefers-reduced-motion: reduce) { .turning svg { animation: none; } }
+.brain-list.holds-graph { position: relative; overflow: hidden; padding: 0; margin: 0; } .brain-graph { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.brain-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; }
+.brain-ties { display: grid; gap: 2px; margin: 0 -10px; } .brain-ties button { padding: 6px 10px; border-radius: 10px; text-align: left; line-height: 1.35; overflow-wrap: anywhere; } .brain-ties button:hover { background: var(--fill); }

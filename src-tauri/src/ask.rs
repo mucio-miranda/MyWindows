@@ -263,7 +263,7 @@ fn is_web(url: &str) -> bool {
 #[tauri::command]
 pub async fn open_link(window: WebviewWindow, url: String) -> Result<(), String> {
     use windows::{core::{w, HSTRING}, Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL}};
-    if window.label() != crate::widgets::PANEL { check(&window)?; }
+    if ![crate::widgets::PANEL, crate::widgets::BRAIN].contains(&window.label()) { check(&window)?; }
     if !is_web(&url) {
         return Err("endereço inválido".into());
     }

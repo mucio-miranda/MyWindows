@@ -5,7 +5,7 @@ import './style.css'
 
 const { label } = getCurrentWindow(), dock = /^dock(-|$)/.test(label)
 /** O que abre junto com o MyWindows espera o conjunto carregar. O resto aparece na hora. */
-const waits = !/^(intro|pet|panel|agent|sheet|edit-.*)$/.test(label)
+const waits = !/^(intro|pet|panel|brain|agent|sheet|edit-.*)$/.test(label)
 
 async function enter() {
   const body = document.body

@@ -508,12 +508,17 @@ pub fn strip(w: &WebviewWindow) {
 
 /// A conversa só ocupa memória depois do primeiro clique.
 fn open(app: &AppHandle) {
+    present(app);
+    if let Some(w) = app.get_webview_window(AGENT) { let _ = w.set_focus(); }
+}
+
+/// Mostra a conversa sem tirar o foco de quem está com ele.
+pub fn present(app: &AppHandle) {
     if sheet().is_some() { sheet_close(app) }
     if app.get_webview_window(AGENT).is_none() { widgets::hidden(app, AGENT, AGENT_SIZE) }
     let Some(window) = app.get_webview_window(AGENT) else { return };
     seat(app, &window);
     if let Ok(hwnd) = window.hwnd() { show(HWND(hwnd.0 as _), true, false) }
-    let _ = window.set_focus();
     faces(app, "open", json!(true));
 }
 

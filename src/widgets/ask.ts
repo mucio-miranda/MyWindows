@@ -1,5 +1,5 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { agentSpeech, ask as send, askClear, askOpen, askStop, closeWindow, openLink, voiceStart, voiceStop, type Options } from '../core/api'
+import { agentSpeech, ask as send, askClear, askOpen, askStop, callAnswer, callNow, callSay, callShow, closeWindow, openLink, voiceStart, voiceStop, type Live, type Options } from '../core/api'
 import type { Widget } from './index'
 
 export const MODELS = { haiku: 'Haiku, mais rápido', sonnet: 'Sonnet', opus: 'Opus, mais capaz' }
@@ -13,6 +13,9 @@ let model = 'sonnet', place = 'terminal', card: HTMLElement | undefined
 let hearing: '' | 'on' | 'wait' = ''
 let changed = () => {}
 let voicing = false, speech = 100
+/** A chamada de voz em andamento: a conversa dela, o pedido de permissão e o texto a caminho. */
+let live: Live = { state: '', lines: [], card: null }, sending = false, asked = 0
+const calling = () => live.state !== ''
 
 function read(o: Options) {
   return { model: String(o.model) in MODELS ? String(o.model) : 'sonnet', place: String(o.place) in PLACES ? String(o.place) : 'terminal' }
@@ -50,7 +53,7 @@ function heard(step: { level?: number; wait?: boolean; text?: string | null; err
 }
 
 export async function talk() {
-  if (busy || hearing) return
+  if (busy || hearing || calling()) return
   const unmute = notice.includes('está mudo')
   hearing = 'on'
   notice = ''
@@ -61,7 +64,8 @@ export async function talk() {
 
 async function submit() {
   const box = input(), question = box?.value.trim()
-  if (!box || !question || busy) return
+  if (!box || !question || busy || sending) return
+  if (calling()) return say(box, question)
   box.value = ''
   turns.push({ question, answer: '' })
   busy = true
@@ -72,6 +76,35 @@ async function submit() {
   // A pergunta nova sobe para o topo, e a resposta cresce embaixo dela.
   card?.querySelector('.turn:last-child')?.scrollIntoView({ block: 'start' })
   try { await send(question, model) } catch (e) { finish(String(e)) }
+}
+
+/** Na chamada, o texto vai para a mesma conversa da voz. Ele só sai do campo depois de aceito. */
+async function say(box: HTMLTextAreaElement, text: string) {
+  sending = true
+  notice = ''
+  changed()
+  try { await callSay(text); box.value = '' } catch (e) { notice = String(e) }
+  sending = false
+  changed()
+  input()?.focus()
+}
+
+async function answer(option: string) {
+  // O pedido pode surgir bem debaixo do cursor: um clique que já vinha não conta.
+  if (!live.card || sending || Date.now() - asked < 600) return
+  sending = true
+  notice = ''
+  changed()
+  try { await callAnswer(live.card.id, option) } catch (e) { notice = String(e) }
+  sending = false
+  changed()
+}
+
+function hear(next: Live) {
+  if (next.card && next.card.id !== live.card?.id) asked = Date.now()
+  if (next.state !== live.state) notice = ''
+  live = next
+  changed()
 }
 
 function finish(error: string | null) {
@@ -85,6 +118,7 @@ function finish(error: string | null) {
 async function act(action: string) {
   if (action === 'hide') { if (hearing) voiceStop(true); return closeWindow() }
   if (action === 'send') return submit()
+  if (action === 'show' || action === 'open' && calling()) { try { await callShow() } catch (e) { notice = String(e); changed() } return }
   if (action === 'speech') { voicing = !voicing; if (voicing) speech = await agentSpeech().catch(() => speech); return changed() }
   if (action === 'mic') return hearing ? voiceStop(false) : talk()
   if (action === 'stop') { await askStop(); return finish('Resposta interrompida.') }
@@ -102,6 +136,15 @@ async function act(action: string) {
 const html = (t: Turn, last: boolean) => `<p class="question">${escape(t.question)}</p>${rich(t.answer)}
   ${last && busy && (searching || !t.answer.trim()) ? `<p class="muted wait">${searching ? acting ? 'Fazendo' : 'Pesquisando na web' : 'Pensando'}</p>` : ''}${!(last && busy) && !t.answer.trim() && !t.error ? '<p class="muted">Feito</p>' : ''}${t.error ? `<p class="muted">${escape(t.error)}</p>` : ''}`
 
+/** O que a chamada mostra: as falas e, no fim, o pedido que espera resposta. */
+function talkHtml() {
+  const lines = live.lines.map(l => l.mine ? `<p class="question">${escape(l.text)}</p>` : rich(l.text))
+  if (!lines.length && !live.card && !live.deaf) lines.push(`<p class="muted">${live.state === 'dialing' ? 'Ligando' : live.state === 'quiet' ? 'Em silêncio. Chame pelo nome para continuar.' : 'Fale ou escreva abaixo.'}</p>`)
+  if (live.deaf && !live.card) lines.push('<p class="muted">Há som tocando. Diga “Sherex” para falar.</p>')
+  if (live.card) lines.push(`<div class="permit"><p>${escape(live.card.text[0])}</p>${live.card.text.slice(1).map(t => `<p class="muted">${escape(t)}</p>`).join('')}<div class="permit-row">${live.card.options.map(o => `<button data-option="${escape(o)}">${escape(o)}</button>`).join('')}<button data-ask="show">Ver no app</button></div></div>`)
+  return lines
+}
+
 export const ask: Widget = {
   name: 'Pergunte ao Claude',
   tools: false,
@@ -118,6 +161,8 @@ export const ask: Widget = {
   start(fn) {
     changed = fn
     getCurrentWindow().listen<Parameters<typeof heard>[0]>('voice', e => heard(e.payload))
+    getCurrentWindow().listen<Live>('live', e => hear(e.payload))
+    if (getCurrentWindow().label === 'agent') callNow().then(hear).catch(() => {})
     getCurrentWindow().listen('talk', () => { if (hearing) voiceStop(false); else talk() })
     getCurrentWindow().listen<Step>('ask', ({ payload: step }) => {
       const turn = turns[turns.length - 1]
@@ -130,19 +175,22 @@ export const ask: Widget = {
   },
   render(design) {
     const agent = design === 'agente'
-    if (turns.length || agent) return `<div class="stack ask"><div class="row"><b>${agent ? 'Sherex' : 'Claude'}</b><span class="ask-tools"><button data-ask="open" title="Abrir a sessão completa" ${turns.length ? '' : 'disabled'} aria-label="Abrir a sessão completa">${icon('M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9')}</button>${agent ? `<button data-ask="speech" title="Volume da voz" aria-label="Volume da voz">${icon('M2.5 6.2v3.6h2.3L8 12.6V3.4L4.8 6.2zM10.3 6.2a2.6 2.6 0 0 1 0 3.6M12.2 4.4a5.2 5.2 0 0 1 0 7.2')}</button><button data-ask="clear" title="Nova conversa" aria-label="Nova conversa" ${turns.length ? '' : 'disabled'}>${icon('M8 3v10M3 8h10')}</button><button data-ask="hide" title="Recolher" aria-label="Recolher">${icon('M4 10l4-4 4 4')}</button>` : `<button data-ask="clear" title="Fechar conversa" aria-label="Fechar conversa">${icon('M4 4l8 8M12 4l-8 8')}</button>`}</span></div>${agent ? '<label class="slide ask-speech"><span class="muted">Voz</span><input type="range" min="0" max="100" data-speech aria-label="Volume da voz"><span class="num muted"></span></label>' : ''}
-      ${agent && !turns.length ? `<div class="hello"><p>Oi! Em que posso ajudar?</p><p class="muted">Peça, por exemplo, para abrir suas sessões ou um projeto.</p></div>` : '<div class="scroll" aria-live="polite"></div>'}<p class="ask-notice muted"></p>${field(turns.length ? 'Continuar a conversa' : agent ? 'Peça ao Sherex' : 'Pergunte ao Claude', !agent)}</div>`
+    const on = agent && calling()
+    if (turns.length || agent) return `<div class="stack ask"><div class="row"><b>${agent ? 'Sherex' : 'Claude'}</b><span class="ask-tools"><button data-ask="open" title="Abrir a sessão completa" ${turns.length || on ? '' : 'disabled'} aria-label="Abrir a sessão completa">${icon('M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9')}</button>${agent ? `<button data-ask="speech" title="Volume da voz" aria-label="Volume da voz">${icon('M2.5 6.2v3.6h2.3L8 12.6V3.4L4.8 6.2zM10.3 6.2a2.6 2.6 0 0 1 0 3.6M12.2 4.4a5.2 5.2 0 0 1 0 7.2')}</button><button data-ask="clear" title="Nova conversa" aria-label="Nova conversa" ${turns.length && !on ? '' : 'disabled'}>${icon('M8 3v10M3 8h10')}</button><button data-ask="hide" title="Recolher" aria-label="Recolher">${icon('M4 10l4-4 4 4')}</button>` : `<button data-ask="clear" title="Fechar conversa" aria-label="Fechar conversa">${icon('M4 4l8 8M12 4l-8 8')}</button>`}</span></div>${agent ? '<label class="slide ask-speech"><span class="muted">Voz</span><input type="range" min="0" max="100" data-speech aria-label="Volume da voz"><span class="num muted"></span></label>' : ''}
+      ${agent && !turns.length && !on ? `<div class="hello"><p>Oi! Em que posso ajudar?</p><p class="muted">Peça, por exemplo, para abrir suas sessões ou um projeto.</p></div>` : '<div class="scroll" aria-live="polite"></div>'}<p class="ask-notice muted"></p>${field(on ? 'Escrever na chamada' : turns.length ? 'Continuar a conversa' : agent ? 'Peça ao Sherex' : 'Pergunte ao Claude', !agent)}</div>`
     return `<div class="ask bar">${field('Pergunte ao Claude')}</div>`
   },
   /** O campo de texto fica intacto; só a conversa e os botões são atualizados. */
   after(el) {
     if (!card) {
       card = el
-      el.addEventListener('click', e => { const b = (e.target as Element).closest<HTMLElement>('[data-ask]'); if (b) act(b.dataset.ask!); const link = (e.target as Element).closest<HTMLElement>('[data-link]')?.dataset.link; if (link) openLink(link) })
+      el.addEventListener('click', e => { const o = (e.target as Element).closest<HTMLElement>('[data-option]'); if (o) return void answer(o.dataset.option!); const b = (e.target as Element).closest<HTMLElement>('[data-ask]'); if (b) act(b.dataset.ask!); const link = (e.target as Element).closest<HTMLElement>('[data-link]')?.dataset.link; if (link) openLink(link) })
       el.addEventListener('input', e => { const bar = e.target as HTMLInputElement; if (bar.dataset.speech === undefined) return; speech = bar.valueAsNumber; mark(bar); agentSpeech(speech) })
       el.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target instanceof HTMLTextAreaElement) { e.preventDefault(); submit() } })
     }
-    el.classList.toggle('busy', busy)
+    el.classList.toggle('busy', busy && !calling())
+    el.classList.toggle('calling', calling())
+    el.classList.toggle('sending', sending)
     el.classList.toggle('voicing', voicing)
     el.querySelector('[data-ask="speech"]')?.setAttribute('aria-pressed', String(voicing))
     const bar = el.querySelector<HTMLInputElement>('[data-speech]')
@@ -153,13 +201,18 @@ export const ask: Widget = {
     if (box) {
       const hint = box.dataset.hint ??= box.placeholder
       box.placeholder = hearing === 'on' ? 'Ouvindo' : hearing === 'wait' ? 'Escrevendo o que você disse' : !turns.length && notice || hint
-      box.readOnly = !!hearing
+      box.readOnly = !!hearing || sending
     }
     const list = el.querySelector('.ask .scroll')
     if (!list) return
-    while (list.children.length < turns.length) list.append(Object.assign(document.createElement('div'), { className: 'turn' }))
-    turns.forEach((t, i) => { const next = html(t, i === turns.length - 1), box = list.children[i] as HTMLElement & { shown?: string }; if (box.shown !== next) { box.shown = next; box.innerHTML = next } })
-    el.querySelector<HTMLButtonElement>('[data-ask="open"]')!.disabled = busy || !!hearing
+    const blocks = calling() ? talkHtml() : turns.map((t, i) => html(t, i === turns.length - 1)), kind = calling() ? 'said' : 'turn'
+    const low = list.scrollHeight - list.scrollTop - list.clientHeight < 60
+    if (list.firstElementChild && list.firstElementChild.className !== kind) list.replaceChildren()
+    while (list.children.length > blocks.length) list.lastElementChild!.remove()
+    while (list.children.length < blocks.length) list.append(Object.assign(document.createElement('div'), { className: kind }))
+    blocks.forEach((next, i) => { const box = list.children[i] as HTMLElement & { shown?: string }; if (box.shown !== next) { box.shown = next; box.innerHTML = next } })
+    if (calling() && (low || live.card)) list.scrollTop = list.scrollHeight
+    el.querySelector<HTMLButtonElement>('[data-ask="open"]')!.disabled = !calling() && (busy || !!hearing || !turns.length)
     el.querySelector('.ask-notice')!.textContent = notice
   },
 }

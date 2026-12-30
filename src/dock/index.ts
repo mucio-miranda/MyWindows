@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { listen } from '@tauri-apps/api/event'
-import { getConfig, onConfig, openPanel, updateConfig, type Config } from '../core/api'
+import { getConfig, onConfig, openBrain, openPanel, updateConfig, type Config } from '../core/api'
 import { Glass } from '../core/glass'
 import { loadBackdrops, loadBehind, type Backdrop } from '../core/wallpaper'
 import { resolve } from '../themes'
@@ -270,6 +270,8 @@ async function menu(id: string) {
     list.slice(0, 7).forEach(s => row('show', s.title, String(s.id)))
     if (list.length) rows.push('<hr>')
     row('new', item.windows.length ? 'Nova janela' : 'Abrir')
+    if (id !== 'mywindows') row('admin', 'Abrir como administrador')
+    else row('brain', 'Abrir o cérebro')
     row('pin', item.pinned ? 'Tirar da barra' : 'Fixar na barra')
     if (list.length) row('close', list.length > 1 ? 'Fechar todas as janelas' : 'Fechar janela')
   } else if (cell?.kind === 'trash') {
@@ -324,9 +326,11 @@ pop.addEventListener('click', e => {
   closePop()
   if (name === 'show') act(id, 'show', +value!)
   else if (name === 'new') launch(id, 'new')
+  else if (name === 'admin') act(id, 'admin')
   else if (name === 'close') act(id, 'close')
   else if (name === 'trash') trash(value!)
   else if (name === 'settings') openPanel()
+  else if (name === 'brain') openBrain()
   else if (name === 'hide') updateConfig({ dock: { hide: value } })
   else if (name === 'pin') { const pins = dock().pins ?? []; setPins(pins.includes(id) ? pins.filter(p => p !== id) : [...pins, id]) }
 })

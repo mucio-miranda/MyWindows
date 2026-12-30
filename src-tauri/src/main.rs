@@ -4,16 +4,21 @@ mod agent;
 mod apps;
 mod ask;
 mod bar;
+mod brain;
+mod graph;
+mod vault;
 mod browser;
 mod behind;
 mod call;
 mod claude;
 mod config;
+mod create;
 mod cursors;
 mod dock;
 mod game;
 mod intro;
 mod island;
+mod lists;
 mod live;
 mod mods;
 mod notch;
@@ -156,6 +161,12 @@ fn close_window(window: tauri::WebviewWindow) {
 }
 
 #[tauri::command]
+fn full_window(window: tauri::WebviewWindow) -> Result<bool, String> {
+    if ![widgets::PANEL, widgets::BRAIN].contains(&window.label()) { return Err("indisponível nesta janela".into()) }
+    widgets::full(&window).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn get_autostart(handle: AppHandle) -> bool {
     handle.autolaunch().is_enabled().unwrap_or(false)
 }
@@ -172,6 +183,10 @@ fn main() {
         if flag == "--guard" { return bar::guard(pid.parse().unwrap_or_default()) }
         if flag == "--sherex" { return agent::serve(pid.as_ref()) }
     }
+    if let [_, flag, dir, words @ ..] = args.as_slice() {
+        if flag == "--cerebro" { return brain::command(dir.as_ref(), words) }
+        if ["--guardar", "--projeto"].contains(&flag.as_str()) { return agent::command(dir.as_ref(), flag == "--projeto", words) }
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             let app = app.clone();
@@ -184,12 +199,12 @@ fn main() {
             if call.message.webview_ref().label().starts_with(live::WALL) { return false }
             let run: fn(tauri::ipc::Invoke) -> bool = tauri::generate_handler![
             get_config, update_config, get_usage, get_wallpapers, read_wallpaper, read_behind,
-            fit, add_widget, open_panel, open_edit, close_window, get_autostart, set_autostart,
+            fit, add_widget, open_panel, open_edit, close_window, full_window, get_autostart, set_autostart,
             ask::ask, ask::ask_stop, ask::ask_clear, ask::ask_open, ask::open_link,
             cursors::save_cursor, cursors::set_cursors, cursors::get_cursors,
             mods::get_mods, mods::get_catalog, mods::change_mods,
             island::agent_open, agent::agent_speech, island::agent_ready, island::island_shape, island::island_state, island::island_act, island::sheet_open, island::sheet_ready, system::find_city, system::media_cover, system::pick_output, system::join_wifi,
-            apps::apps_list, apps::app_icon, apps::app_open, apps::power, notes::notes_list, dock::dock_items, dock::dock_shape, dock::dock_act, dock::dock_icon, dock::dock_windows, dock::dock_preview, trash::trash_count, trash::trash_icon, trash::trash_act, tray::tray_items, tray::tray_icon, tray::tray_click, spot::drag_spot, call::call_toggle, intro::intro_ready, pet::pet_grab, pet::pet_home, pet::pet_ready, live::live_list, live::live_picture, live::live_download, live::live_photo, live::live_own, voice::voice_ready, voice::voice_start, voice::voice_stop, playlist::spotify_until, playlist::spotify_connect, playlist::spotify_forget, playlist::spotify_act
+            apps::apps_list, apps::app_icon, apps::app_open, apps::power, notes::notes_list, dock::dock_items, dock::dock_shape, dock::dock_act, dock::dock_icon, dock::dock_windows, dock::dock_preview, trash::trash_count, trash::trash_icon, trash::trash_act, tray::tray_items, tray::tray_icon, tray::tray_click, spot::drag_spot, call::call_toggle, call::call_now, call::call_show, call::call_answer, call::call_say, intro::intro_ready, vault::brain_open, vault::brain_notes, vault::brain_graph, vault::brain_note, vault::brain_picture, vault::brain_edit, vault::brain_remove, vault::brain_restore, vault::brain_file, pet::pet_grab, pet::pet_home, pet::pet_ready, live::live_list, live::live_picture, live::live_download, live::live_photo, live::live_own, voice::voice_ready, voice::voice_start, voice::voice_stop, playlist::spotify_until, playlist::spotify_connect, playlist::spotify_forget, playlist::spotify_act
             ];
             run(call)
         })
@@ -205,14 +220,16 @@ fn main() {
             app.manage(voice::Voice::default());
 
             let panel = MenuItem::with_id(app, "panel", "Abrir painel", true, None::<&str>)?;
+            let brain = MenuItem::with_id(app, "brain", "Abrir o cérebro", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Sair do MyWindows", true, None::<&str>)?;
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().ok_or("sem ícone")?.clone())
                 .tooltip("MyWindows")
-                .menu(&Menu::with_items(app, &[&panel, &quit])?)
+                .menu(&Menu::with_items(app, &[&panel, &brain, &quit])?)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "panel" => widgets::open_panel(app),
+                    "brain" => widgets::open_brain(app),
                     "quit" => {
                         let state = app.state::<App>();
                         state.config.lock().unwrap().save(app);
@@ -238,6 +255,7 @@ fn main() {
             game::start(handle.clone());
             claude::start(handle.clone());
             agent::start(handle.clone());
+            brain::start(handle.clone());
             call::start(handle.clone());
             thread::spawn(move || watch(handle));
             Ok(())
@@ -245,7 +263,9 @@ fn main() {
         .on_window_event(|window, event| {
             if let WindowEvent::Destroyed = event {
                 ask::forget(window.app_handle(), window.label());
+                widgets::forget_full(window.label());
             }
+            if let WindowEvent::Focused(on) = event { widgets::full_focus(window, *on) }
             if matches!(event, WindowEvent::Focused(false)) && window.label() == island::SHEET {
                 island::sheet_blur(window.app_handle());
             }

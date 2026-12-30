@@ -16,6 +16,8 @@ interface Entry { id: string; name: string }
 interface Note { id: number; app: string; name: string; title: string; body: string; at: number }
 
 let state: State = {}, month = 0, apps: Entry[] | null = null, notes: Note[] | null = null, query = '', problem = '', sure = '', cover = '', tab = 'next', granting = false
+/** App com o menu do botão direito aberto e onde ele aparece. */
+let menu: { id: string; x: number; y: number } | null = null
 /** Últimos apps abertos por aqui. Fica só neste computador. */
 let recent: string[] = JSON.parse(localStorage.getItem('recent') ?? '[]')
 const icons = new Map<string, ImageBitmap | null>()
@@ -100,6 +102,7 @@ function launcher() {
   const off = (id: string, name: string) => `<button data-action="power" data-value="${id}" aria-pressed="${sure === id}">${sure === id ? `Confirmar: ${name.toLowerCase()}` : name}</button>`
   return `<input class="search" data-keep="apps" type="search" placeholder="Buscar apps" aria-label="Buscar apps" spellcheck="false">
     ${problem ? `<p role="alert">${escape(problem)}</p>` : ''}<div class="grid">${list}</div>
+    ${menu ? `<div class="app-menu" style="left:${menu.x}px;top:${menu.y}px"><button data-action="app" data-value="${escape(menu.id)}">Abrir</button><button data-action="admin" data-value="${escape(menu.id)}">Abrir como administrador</button></div>` : ''}
     <div class="choices"><button data-action="act" data-value="lock">Bloquear</button>${off('sleep', 'Suspender')}${off('restart', 'Reiniciar')}${off('shutdown', 'Desligar')}</div>`
 }
 
@@ -206,7 +209,7 @@ export async function startSheet(card: HTMLElement, config: () => Config, render
   let sending = 0
   card.addEventListener('input', e => {
     const el = e.target as HTMLInputElement, name = el.dataset.slide
-    if (el.dataset.keep === 'apps') { query = el.value; sure = ''; return show() }
+    if (el.dataset.keep === 'apps') { query = el.value; sure = ''; menu = null; return show() }
     if (!name) return
     el.style.setProperty('--at', `${+el.value / +el.max * 100}%`)
     if (name === 'seek') { clearTimeout(sending); sending = window.setTimeout(() => act('seek', +el.value), 150); return }
@@ -216,16 +219,31 @@ export async function startSheet(card: HTMLElement, config: () => Config, render
     sending = window.setTimeout(() => act(`${name}-set`, +el.value), name === 'brightness' ? 120 : 15)
   })
   const fail = (e: unknown) => { problem = String(e); show() }
-  const launch = (id: string) => {
+  const launch = (id: string, admin = false) => {
+    menu = null
     recent = [id, ...recent.filter(r => r !== id)].slice(0, 12)
     localStorage.setItem('recent', JSON.stringify(recent))
-    invoke('app_open', { id }).catch(fail)
+    invoke('app_open', { id, admin }).catch(fail)
   }
+  const MENU = { w: 220, h: 78 }
+  card.addEventListener('contextmenu', e => {
+    const tile = (e.target as Element).closest<HTMLElement>('.app'), box = card.querySelector('.sheet')
+    if (state.sheet !== 'apps' || !tile || !box) return
+    const r = box.getBoundingClientRect()
+    menu = { id: tile.dataset.value!, x: Math.max(0, Math.min(e.clientX - r.left, r.width - MENU.w)), y: Math.max(0, Math.min(e.clientY - r.top, r.height - MENU.h)) + box.scrollTop }
+    still()
+  })
+  /** Redesenha sem voltar a lista ao começo. */
+  const still = () => { const top = card.querySelector('.grid')?.scrollTop ?? 0; show(); card.querySelector('.grid')!.scrollTop = top }
+  const dismiss = () => { if (menu) { menu = null; still() } }
+  card.addEventListener('pointerdown', e => { if (e.button === 0 && !(e.target as Element).closest('.app-menu')) dismiss() })
+  card.addEventListener('wheel', dismiss, { passive: true })
   /** Busca o que a folha aberta precisa e mostra assim que chega. */
   const load = async () => {
     const view = state.sheet
     month = 0
     query = problem = sure = ''
+    menu = null
     const box = card.querySelector<HTMLInputElement>('[data-keep="apps"]')
     if (box) box.value = ''
     show()
@@ -249,8 +267,15 @@ export async function startSheet(card: HTMLElement, config: () => Config, render
   }
   card.addEventListener('keydown', e => {
     if (state.sheet !== 'apps') return
+    if (e.key === 'Escape' && menu) { e.stopPropagation(); return dismiss() }
     const tiles = [...card.querySelectorAll<HTMLElement>('.app')], at = tiles.indexOf(document.activeElement as HTMLElement)
     const typing = (e.target as HTMLElement).dataset?.keep === 'apps'
+    // O mesmo atalho do Windows para abrir como administrador.
+    if (e.key === 'Enter' && e.ctrlKey && e.shiftKey) {
+      const id = typing ? query.trim() && matches()[0]?.id : tiles[at]?.dataset.value
+      if (id) { e.preventDefault(); launch(id, true) }
+      return
+    }
     if (e.key === 'Enter' && typing) { if (query.trim() && matches()[0]) launch(matches()[0].id); return }
     const step = ({ ArrowDown: typing ? 1 : 6, ArrowUp: -6, ArrowRight: 1, ArrowLeft: -1 } as Record<string, number>)[e.key]
     if (!step || typing && e.key !== 'ArrowDown') return
@@ -276,6 +301,7 @@ export async function startSheet(card: HTMLElement, config: () => Config, render
     }
     if (action === 'view') view(value)
     if (action === 'app') launch(value)
+    if (action === 'admin') launch(value, true)
     if (action === 'output') invoke('pick_output', { id: value }).catch(fail)
     if (action === 'join') invoke('join_wifi', { name: value }).then(() => { problem = ''; show() }, fail)
     if (action === 'clear') { updateConfig({ island: { cleared: Math.max(0, ...notes!.map(n => n.id)) } }); notes = []; show() }

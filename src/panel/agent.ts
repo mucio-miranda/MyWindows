@@ -1,5 +1,5 @@
 import { listen } from '@tauri-apps/api/event'
-import { openLink, spotifyConnect, spotifyForget, spotifyUntil, updateConfig, voiceReady, type Config } from '../core/api'
+import { openBrain, openLink, spotifyConnect, spotifyForget, spotifyUntil, updateConfig, voiceReady, type Config } from '../core/api'
 import { choices } from '../core/form'
 import { PLACES } from '../widgets/ask'
 
@@ -17,6 +17,7 @@ const spotify = () => until ? `<p class="muted">Conectado até ${until}. Depois 
 export function renderAgent({ agent }: Config) {
   return `<div class="row"><h1>Sherex</h1></div>
     <p class="muted">O agente da ilha: abre suas sessões do Claude Code, seus projetos e apps, e toca o que você pedir no Spotify. Clique no mascote para conversar. O botão direito liga e encerra o modo voz, uma chamada em que ele responde falando. Para um áudio só, de qualquer programa, use Ctrl+Shift+Espaço.</p>
+    <div class="item"><span><b>Cérebro</b><small class="muted">Suas notas, ideias e referências, por projeto.</small></span><div class="choices"><button data-action="brain" data-value="">Abrir</button></div></div>
     <section><h2>Modelo</h2><p class="muted">Opus 5.6. As perguntas contam no limite do seu plano.</p></section>
     <section><h2>Expandir abre em</h2>${choices('agent-place', PLACES, k => k === agent.place)}</section>
     <section><h2>Áudio avulso</h2><p class="muted">${voice === false ? 'Ainda não configurada. O passo a passo está no README do projeto.' : 'Pronta. O áudio é transcrito neste computador e não é guardado.'}</p></section>
@@ -34,6 +35,7 @@ export function actAgent(action: string, value: string, show: () => void) {
   }
   again = show
   if (action === 'agent-place') updateConfig({ agent: { place: value } })
+  else if (action === 'brain') openBrain()
   else if (action === 'spotify-site') openLink('https://developer.spotify.com/dashboard')
   else if (action === 'spotify-off') spotifyForget().then(() => { until = null; show() })
   else if (action === 'spotify-on') {

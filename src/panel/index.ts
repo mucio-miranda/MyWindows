@@ -1,7 +1,7 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { css, image, styles, useStyle } from '../cursors'
 import { addWidget, closeWindow, getAutostart, getCursors, openEdit, setAutostart, updateConfig, type Config, type WidgetConfig } from '../core/api'
-import { choices, close, names, onAction, toggle } from '../core/form'
+import { choices, controls, names, onAction, toggle } from '../core/form'
 import { actAgent, renderAgent } from './agent'
 import { emit, listen } from '@tauri-apps/api/event'
 import { fillStage, startStage } from './glass'
@@ -68,7 +68,7 @@ function cursors() {
 }
 
 const HIDE = { never: 'Sempre visível', over: 'Esconder com janela por cima', away: 'Só com o mouse na borda' }
-const SIZE = { 36: 'Pequena', 44: 'Média', 54: 'Grande' }, ZOOM = { 1: 'Sem ampliação', 1.35: 'Leve', 1.6: 'Média', 2: 'Forte' }
+const SIZE = { 36: 'Pequena', 44: 'Média', 54: 'Grande' }, ZOOM = { 1: 'Sem ampliação', 1.35: 'Leve', 1.6: 'Média', '2.0': 'Forte' }
 
 function bar({ dock: d, theme }: Config) {
   const ours = `<section><h2>Visualização</h2>${choices('dock-hide', HIDE, k => k === d.hide)}</section>
@@ -111,7 +111,7 @@ const sections: Record<string, Section> = {
 
 export function renderPanel(c: Config) {
   return `<div class="panel"><nav><strong>${LOGO}MyWindows</strong>${Object.entries(sections).map(([k, s]) => `<button data-action="section" data-value="${k}" aria-current="${k === section}"><svg viewBox="0 0 16 16">${s.icon}</svg>${s.name}</button>`).join('')}</nav>
-    <div class="content"><div class="corner"><button class="round" data-action="minimize" data-value="" aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 12 12"><path d="M1.5 6h9"/></svg></button>${close}</div><div class="scroll">${sections[section].render(c)}</div></div></div>`
+    <div class="content"><div class="corner">${controls}</div><div class="scroll">${sections[section].render(c)}</div></div></div>`
 }
 
 let started = false, again = () => {}

@@ -23,9 +23,10 @@ Cada arquivo de `src-tauri/src` começa com `//!` dizendo o que faz. Os principa
 | Ilha | `island.rs`, `spot.rs` (posição), `notch.rs` (encaixe em apps), `system.rs` (som, mídia, clima), `apps.rs`, `notes.rs` | `src/island/` |
 | Barra | `dock.rs`, `bar.rs` (esconde a do Windows), `tray.rs`, `trash.rs` | `src/dock/` |
 | Widgets | `widgets.rs`, `claude.rs`, `ask.rs` | `src/widgets/` |
+| Cérebro | `brain.rs` (índice e busca), `lists.rs` (guardar nas listas), `vault.rs` (a tela: editar, remover, desfazer), `graph.rs` (pontos e ligações da rede) | `src/brain/` (`graph.ts` desenha a rede) |
 | Vidro | `behind.rs` (o que está atrás) | `src/core/glass.ts`, `tone.ts` |
 | Fundo e abertura | `live.rs`, `wallpaper.rs`, `intro.rs` | `src/panel/live.ts`, `src/intro.ts` |
-| Sherex | `agent.rs`, `call.rs`, `voice.rs`, `playlist.rs`, `spotify.rs`, `youtube.rs`, `browser.rs`, `pet.rs` | `src/island/pet.ts`, `src/panel/agent.ts` |
+| Sherex | `agent.rs`, `create.rs` (projeto novo), `call.rs`, `voice.rs`, `playlist.rs`, `spotify.rs`, `youtube.rs`, `browser.rs`, `pet.rs` | `src/island/pet.ts`, `src/panel/agent.ts` |
 
 ## Como o Sherex funciona
 

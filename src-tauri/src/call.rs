@@ -4,13 +4,13 @@
 use crate::{agent, apps, ask, dock, island, system, voice};
 use serde_json::{json, Value};
 use std::{path::{Path, PathBuf}, sync::{atomic::{AtomicBool, Ordering}, Mutex}, thread, time::{Duration, Instant, SystemTime}, fs};
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use windows::{
     core::{w, Result, BOOL},
     Win32::{
         Foundation::{COLORREF, HWND, LPARAM, WPARAM},
         System::{Threading::{AttachThreadInput, GetCurrentThreadId}, Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED}, Variant::VARIANT},
-        UI::Accessibility::{AutomationElementMode_None, CUIAutomation, UIA_GroupControlTypeId, UIA_NamePropertyId, UIA_TextControlTypeId, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern, IUIAutomationValuePattern, TreeScope_Descendants, TreeScope_Subtree, UIA_ButtonControlTypeId, UIA_ControlTypePropertyId, UIA_DocumentControlTypeId, UIA_InvokePatternId, UIA_ValuePatternId, UIA_CONTROLTYPE_ID},
+        UI::Accessibility::{AutomationElementMode_None, CUIAutomation, UIA_GroupControlTypeId, UIA_NamePropertyId, UIA_TextControlTypeId, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern, IUIAutomationValuePattern, TreeScope_Descendants, TreeScope_Subtree, UIA_ButtonControlTypeId, UIA_EditControlTypeId, UIA_ControlTypePropertyId, UIA_DocumentControlTypeId, UIA_InvokePatternId, UIA_ValuePatternId, UIA_CONTROLTYPE_ID},
         UI::WindowsAndMessaging::*,
     },
 };
@@ -21,10 +21,12 @@ const APP: &str = "Claude_pzs8sxrjxfjjc!Claude";
 const TALK: [&str; 2] = ["falar com o claude", "talk to claude"];
 const SEND: [&str; 2] = ["enviar", "send"];
 const END: [&str; 2] = ["encerrar chamada", "end call"];
+const DEAFEN: [&str; 2] = ["desativar microfone", "mute microphone"];
+const HEAR: [&str; 2] = ["ativar microfone", "unmute microphone"];
 /// Uma conversa mais velha que isto começa de novo.
 const FRESH: Duration = Duration::from_secs(12 * 3600);
 const STYLE: &str = "Você está numa chamada de voz: uma voz lê em voz alta o que você escreve. Som, volume e música: nenhuma palavra, nem antes nem depois. Outra ação feita: até seis palavras. Pergunta: uma frase curta, duas só se for preciso, \
-sem listas, links, código ou formatação. Termine na informação, sem frase de fechamento nem oferta de ajuda. Aqui você não edita arquivos nem roda comandos: use só as ferramentas `sherex` e a pesquisa na web.";
+sem listas, links, código ou formatação. Termine na informação, sem frase de fechamento nem oferta de ajuda. Aqui você não edita arquivos nem roda comandos.";
 /// A voz só conhece o Sherex pelo que já está escrito na sessão. Sem esta apresentação, ela responde sozinha que não consegue.
 const HELLO: &str = "Responda somente com este texto, sem mudar nada: Oi! Aqui é o Sherex, o agente deste computador, pronto para a chamada. \
 Todo pedido sobre o computador é comigo: volume, tocar no Spotify as músicas curtidas da pessoa e qualquer banda, música, álbum ou playlist, abrir apps, sites no navegador, projetos e sessões do Claude Code, entregar pesquisas e trabalhos para uma sessão e guardar lembranças. \
@@ -48,7 +50,201 @@ pub fn state() -> &'static str { *STATE.lock().unwrap() }
 fn live() -> bool { ["on", "quiet"].contains(&state()) }
 
 fn mark(app: &AppHandle, now: &'static str) {
-    if std::mem::replace(&mut *STATE.lock().unwrap(), now) != now { island::faces(app, "call", json!(now)) }
+    if std::mem::replace(&mut *STATE.lock().unwrap(), now) != now { island::faces(app, "call", json!(now)); tell(app) }
+}
+
+/// Um pedido de permissão do app, como está na tela.
+#[derive(Clone, Debug, PartialEq)]
+struct Card { text: Vec<String>, options: Vec<String> }
+
+/// O que a conversa ao lado do mascote mostra durante a chamada.
+struct Shown { lines: Vec<(u32, bool, String)>, card: Option<(u32, Card)>, count: u32 }
+static SHOWN: Mutex<Shown> = Mutex::new(Shown { lines: Vec::new(), card: None, count: 0 });
+/// A pessoa pediu para ver a janela do app durante a chamada.
+static BARE: AtomicBool = AtomicBool::new(false);
+
+/// Com som tocando, o microfone da chamada fica desligado, e só o nome, ouvido neste computador, o liga.
+static DEAF: AtomicBool = AtomicBool::new(false);
+/// A pessoa pediu para ele ouvir o que está tocando.
+static LISTEN: AtomicBool = AtomicBool::new(false);
+/// A última fala da pessoa e a última pergunta dele, que dispensa o nome para ser respondida.
+static HEARD: Mutex<Option<Instant>> = Mutex::new(None);
+static ASKED: AtomicBool = AtomicBool::new(false);
+
+/// "Escuta o vídeo" e "para de escutar o vídeo". O resto não muda nada.
+fn listens(text: &str) -> Option<bool> {
+    let w = words(text);
+    let all = format!(" {} ", w[w.len().saturating_sub(12)..].join(" "));
+    let has = |list: &[&str]| list.iter().any(|p| all.contains(p));
+    if !has(&[" escuta ", " escutar ", " escute ", " ouve ", " ouvir ", " ouca ", " assiste ", " assistir ", " presta atencao "]) || !has(&[" video ", " musica ", " som ", " letra "]) { return None }
+    Some(!has(&[" para de ", " pare de ", " parar de ", " nao ", " sem "]))
+}
+
+/// Aperta o botão de microfone do app. Falso se ele já estava no outro estado.
+fn mic(on: bool) -> bool {
+    let done = active().is_some_and(|(h, _)| named(&buttons(h), if on { &HEAR } else { &DEAFEN }).is_some_and(press));
+    if done || on { DEAF.store(!on, Ordering::Relaxed) }
+    done
+}
+
+/// Enquanto algo toca, a chamada não ouve: senão, o vídeo ou a música viram pedidos.
+fn guard(app: AppHandle) {
+    static ONE: AtomicBool = AtomicBool::new(false);
+    if ONE.swap(true, Ordering::Relaxed) { return }
+    thread::spawn(move || {
+        let (mut open, mut low) = (Instant::now() + Duration::from_secs(8), None::<system::Duck>);
+        let mut since = Instant::now();
+        LISTEN.store(false, Ordering::Relaxed);
+        // O app pode ter guardado o microfone desligado de uma chamada que caiu.
+        if DEAF.load(Ordering::Relaxed) { mic(true); }
+        while live() {
+            thread::sleep(Duration::from_millis(300));
+            if state() != "on" || BUSY.load(Ordering::Relaxed) { continue }
+            if system::players().is_empty() { LISTEN.store(false, Ordering::Relaxed); low = None; continue }
+            if LISTEN.load(Ordering::Relaxed) { low = None; continue }
+            // Quem foi chamado espera o pedido, e o pedido acaba numa pausa.
+            let heard = HEARD.lock().unwrap().filter(|h| *h > since);
+            if heard.map_or(Instant::now() < open, |h| h.elapsed() < Duration::from_millis(2500) && since.elapsed() < Duration::from_secs(25)) { continue }
+            low = None;
+            // Sem o ouvinte do nome não haveria como chamar de volta: melhor ouvir tudo.
+            if !voice::scouting(&app) || !mic(false) { continue }
+            ASKED.store(false, Ordering::Relaxed);
+            island::faces(&app, "call", json!("quiet"));
+            tell(&app);
+            let (looked, on) = (std::cell::Cell::new(Instant::now()), std::cell::Cell::new(true));
+            let named = voice::called(&app, HINT, || {
+                if looked.get().elapsed() > Duration::from_secs(1) { on.set(!system::players().is_empty()); looked.set(Instant::now()) }
+                on.get() && state() == "on" && !ASKED.load(Ordering::Relaxed)
+            }, summons);
+            if named || ASKED.load(Ordering::Relaxed) { low = Some(system::duck()) }
+            if live() && !mic(true) { thread::sleep(Duration::from_millis(400)); mic(true); }
+            since = Instant::now();
+            open = since + Duration::from_secs(8);
+            if live() { island::faces(&app, "call", json!(state())) }
+            tell(&app);
+        }
+        drop(low);
+        voice::dismiss(&app);
+        ONE.store(false, Ordering::Relaxed);
+    });
+}
+
+fn shot() -> Value {
+    let s = SHOWN.lock().unwrap();
+    json!({ "state": state(), "deaf": DEAF.load(Ordering::Relaxed), "lines": s.lines.iter().map(|(_, mine, text)| json!({ "mine": mine, "text": text })).collect::<Vec<_>>(),
+        "card": s.card.as_ref().map(|(id, c)| json!({ "id": id, "text": c.text, "options": c.options })) })
+}
+
+fn tell(app: &AppHandle) { let _ = app.emit_to(island::AGENT, "live", shot()); }
+
+/// Uma fala nova, ou a mesma, que cresceu.
+fn note(app: &AppHandle, number: u32, mine: bool, text: &str) {
+    {
+        let mut s = SHOWN.lock().unwrap();
+        match s.lines.iter_mut().find(|l| l.0 == number && l.1 == mine) {
+            Some(l) if l.2 == text => return,
+            Some(l) => l.2 = text.into(),
+            None => s.lines.push((number, mine, text.into())),
+        }
+        let extra = s.lines.len().saturating_sub(60);
+        s.lines.drain(..extra);
+    }
+    tell(app)
+}
+
+/// O pedido de permissão na tela, só se der para entender por inteiro: a pergunta, um botão que permite e um que nega.
+fn card(all: &[(UIA_CONTROLTYPE_ID, String)]) -> Option<Card> {
+    const YES: [&str; 4] = ["permitir", "sempre permitir", "allow", "always allow"];
+    const NO: [&str; 6] = ["negar", "recusar", "não permitir", "deny", "don't allow", "don’t allow"];
+    let from = all.iter().rposition(|(k, n)| *k == UIA_TextControlTypeId && ["Permitir que o Claude", "Allow Claude"].iter().any(|p| n.trim_start().starts_with(p)))?;
+    let is = |n: &str, list: &[&str]| list.iter().any(|p| n.trim().to_lowercase().starts_with(p));
+    let choice = |(k, n): &(UIA_CONTROLTYPE_ID, String)| *k == UIA_ButtonControlTypeId && (is(n, &YES) || is(n, &NO));
+    let to = from + all[from..].iter().rposition(choice)?;
+    let options: Vec<String> = all[from..=to].iter().filter(|e| choice(e)).map(|(_, n)| n.clone()).collect();
+    let twice = options.iter().enumerate().any(|(i, o)| options[..i].contains(o));
+    if twice || !options.iter().any(|o| is(o, &YES)) || !options.iter().any(|o| is(o, &NO)) { return None }
+    // A pergunta vem em pedaços, até o "?".
+    let texts: Vec<&str> = all[from..to].iter().filter(|(k, n)| *k == UIA_TextControlTypeId && !options.contains(n)).map(|(_, n)| n.trim()).filter(|n| !n.is_empty()).collect();
+    let end = texts.iter().take(8).position(|t| t.ends_with('?')).map_or(1, |n| n + 1);
+    let mut text = vec![texts[..end].join(" ").replace(" ?", "?")];
+    text.extend(texts[end..].iter().map(|t| t.to_string()));
+    Some(Card { text, options })
+}
+
+/// Um pedido novo abre a conversa, sem tirar o foco de onde a pessoa está.
+fn post(app: &AppHandle, now: Option<Card>) {
+    let fresh = {
+        let mut s = SHOWN.lock().unwrap();
+        if s.card.as_ref().map(|c| &c.1) == now.as_ref() { return }
+        s.count += 1;
+        let id = s.count;
+        s.card = now.map(|c| (id, c));
+        s.card.is_some()
+    };
+    if fresh { island::present(app) }
+    tell(app)
+}
+
+/// Mostra a janela do app durante a chamada. Falso se não há chamada.
+pub fn reveal() -> bool {
+    if state() != "on" { return false }
+    let Some((h, _)) = active() else { return false };
+    BARE.store(true, Ordering::Relaxed);
+    veil(h, false);
+    focus(h);
+    true
+}
+
+fn agent_only(window: &WebviewWindow) -> std::result::Result<(), String> { if window.label() == island::AGENT { Ok(()) } else { Err("indisponível nesta janela".into()) } }
+
+#[tauri::command]
+pub async fn call_now(window: WebviewWindow) -> std::result::Result<Value, String> { agent_only(&window)?; Ok(shot()) }
+
+#[tauri::command]
+pub async fn call_show(window: WebviewWindow) -> std::result::Result<(), String> {
+    agent_only(&window)?;
+    if reveal() { Ok(()) } else { Err("Não achei a janela da chamada.".into()) }
+}
+
+/// A resposta da pessoa a um pedido. Só vale se a tela do app ainda mostrar exatamente o mesmo pedido.
+#[tauri::command]
+pub async fn call_answer(window: WebviewWindow, id: u32, option: String) -> std::result::Result<(), String> {
+    agent_only(&window)?;
+    let seen = SHOWN.lock().unwrap().card.clone().filter(|c| c.0 == id && c.1.options.contains(&option)).ok_or("Esse pedido já passou.")?.1;
+    let (h, _) = active().ok_or("A chamada já terminou.")?;
+    if card(&look(h)).as_ref() != Some(&seen) { return Err("O pedido mudou. Confira de novo antes de responder.".into()) }
+    let all: Vec<_> = buttons(h).into_iter().filter(|(n, _)| *n == option.to_lowercase()).collect();
+    match all.as_slice() {
+        [(_, one)] if press(one) => { post(window.app_handle(), None); Ok(()) }
+        _ => { reveal(); Err("Não consegui responder daqui. Abri a janela do Claude.".into()) }
+    }
+}
+
+/// O campo de mensagem do app.
+fn field(h: isize) -> Option<IUIAutomationValuePattern> {
+    all_of(h, UIA_EditControlTypeId).into_iter().find(|e| unsafe { e.CurrentName() }.is_ok_and(|n| n == "Prompt")).and_then(|e| unsafe { e.GetCurrentPatternAs(UIA_ValuePatternId) }.ok())
+}
+
+/// Manda um texto na mesma conversa da voz.
+#[tauri::command]
+pub async fn call_say(window: WebviewWindow, text: String) -> std::result::Result<(), String> {
+    agent_only(&window)?;
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() || text.len() > 20_000 { return Err("Mensagem vazia ou longa demais.".into()) }
+    if state() == "quiet" { return Err("Ele está em silêncio. Chame pelo nome para continuar.".into()) }
+    let (h, _) = active().ok_or("A chamada ainda não começou.")?;
+    let now = || field(h).and_then(|f| unsafe { f.CurrentValue() }.ok()).map(|v| v.to_string().split_whitespace().collect::<Vec<_>>().join(" "));
+    let set = |t: &str| field(h).is_some_and(|f| unsafe { f.SetValue(&windows::core::BSTR::from(t)) }.is_ok());
+    if now().ok_or("Não achei o campo de texto do Claude.")? != "" { return Err("Há um rascunho no campo do Claude. Envie ou apague antes.".into()) }
+    // O app leva um instante para aceitar o texto.
+    let sent = set(&text) && wait(4, || (now()? == text).then_some(())).is_some()
+        && wait(3, || named(&buttons(h), &SEND).filter(|b| unsafe { b.CurrentIsEnabled() }.is_ok_and(|on| on.as_bool())).filter(|b| press(b)).map(|_| ())).is_some()
+        && wait(4, || (now()? != text).then_some(())).is_some();
+    if sent { return Ok(()) }
+    if now().is_some_and(|t| t == text) { set(""); }
+    Err("O Claude não aceitou a mensagem. Tente de novo.".into())
 }
 
 fn all_of(hwnd: isize, kind: UIA_CONTROLTYPE_ID) -> Vec<IUIAutomationElement> {
@@ -178,6 +374,7 @@ fn active() -> Option<(isize, IUIAutomationElement)> {
 
 /// Encerra a chamada, se houver uma.
 fn hang() -> bool {
+    if DEAF.load(Ordering::Relaxed) { mic(true); }
     let Some((_, end)) = active() else { return false };
     press(&end);
     wait(4, || active().is_none().then_some(()));
@@ -281,10 +478,12 @@ pub fn toggle(app: &AppHandle) {
         } else {
             mark(&app, "dialing");
             OPEN.lock().unwrap().clear();
+            BARE.store(false, Ordering::Relaxed);
+            { let mut s = SHOWN.lock().unwrap(); s.lines.clear(); s.card = None; }
             remember();
             cover();
             match dial(&app) {
-                Ok(()) => { mark(&app, "on"); watch(app.clone()) }
+                Ok(()) => { mark(&app, "on"); watch(app.clone()); guard(app.clone()) }
                 Err(e) => { mark(&app, ""); every().into_iter().for_each(|h| veil(h, false)); island::complain(&app, &e) }
             }
         }
@@ -421,20 +620,29 @@ fn reply(all: &[(UIA_CONTROLTYPE_ID, String)]) -> Option<(u32, String)> {
 }
 
 /// Onde começa a despedida no fim de uma resposta ("se precisar, é só chamar"), em letras. A voz do Claude as repete mesmo com ordem em contrário.
-fn farewell(text: &str, keep_first: bool) -> Option<usize> {
-    const OFFERS: [&str; 27] = ["so falar", "so chamar", "so dizer", "so pedir", "so me chamar", "so me avisar", "so me dizer", "so avisar", "me avisa", "me chama", "se precisar", "por aqui", "to aqui", "estou aqui",
-        "posso ajudar", "posso te ajudar", "posso fazer por", "mais alguma coisa", "algo mais", "que voce precisa", "que precisa", "quer que eu faca", "a disposicao", "pode falar", "se quiser mais", "conte comigo", "diga se quiser"];
+/// Uma resposta que é só isso fica: calar tudo parece defeito.
+fn farewell(text: &str) -> Option<usize> {
+    const OFFERS: [&str; 19] = ["so falar", "so chamar", "so dizer", "so pedir", "so me chamar", "so me avisar", "so me dizer", "so avisar", "se precisar", "posso ajudar", "posso te ajudar", "posso fazer por", "mais alguma coisa", "algo mais", "quer que eu faca", "a disposicao", "se quiser mais", "conte comigo", "diga se quiser"];
     let mut sentences = vec![0];
     let letters: Vec<char> = text.chars().collect();
     for i in 1..letters.len() { if ".!?".contains(letters[i - 1]) && letters[i] == ' ' { sentences.push(i) } }
     let mut start = None;
-    for (n, &from) in sentences.iter().enumerate().rev() {
+    for (n, &from) in sentences.iter().enumerate().skip(1).rev() {
         let to = sentences.get(n + 1).copied().unwrap_or(letters.len());
         let one = words(&letters[from..to].iter().collect::<String>()).join(" ");
-        if n == 0 && keep_first || one != "tudo bem" && !OFFERS.iter().any(|o| one.contains(o)) { break }
+        if !OFFERS.iter().any(|o| one.contains(o)) { break }
         start = Some(from);
     }
     start
+}
+
+/// Um chamado ou cumprimento ("oi", "tá me escutando?"): a resposta é conversa e se ouve inteira.
+fn greets(text: &str) -> bool { calls(text) || words(text).len() <= 3 || ["escutando", "ouvindo", "ta ai"].iter().any(|p| words(text).join(" ").contains(p)) }
+
+/// A última frase, se for curta como um pedido. Numa fala comprida, "abre" ou "toca" costuma ser assunto.
+fn request(text: &str) -> Vec<String> {
+    let last = words(text.trim_end_matches(['.', '!', '?', ' ']).rsplit(['.', '!', '?']).next().unwrap_or_default());
+    if last.len() <= 12 { last } else { Vec::new() }
 }
 
 /// Mais palavras do inglês que do português: é a música, não a pessoa.
@@ -456,25 +664,26 @@ fn idle_talk(text: &str) -> bool {
 
 /// Um pedido de som: volume, pausa, troca de faixa ou música para tocar. Com música ligada, a transcrição junta a letra com o pedido, que fica no fim.
 fn about_sound(text: &str) -> bool {
-    let w = words(text);
-    let end = &w[w.len().saturating_sub(12)..];
-    let all = format!(" {} ", end.join(" "));
+    let all = format!(" {} ", request(text).join(" "));
     let asks = [" que musica", " qual ", " quem ", " quanto ", " quando ", " por que ", " como "].iter().any(|p| all.contains(p));
     !asks && ([" volume ", " pausa ", " pausar ", " pause ", " despausa ", " pula ", " pular ", " proxima ", " musica anterior ", " faixa anterior ", " toca ", " tocar ", " mais alto ", " mais baixo ", " aumenta ", " diminui ", " abaixa ", " mudo "].iter().any(|p| all.contains(p))
-        || [" para ", " parar ", " pare ", " bota ", " coloca ", " poe ", " continua ", " volta "].iter().any(|p| all.contains(p)) && [" musica ", " som ", " spotify ", " playlist ", " musicas "].iter().any(|p| all.contains(p)))
+        || [" para ", " parar ", " pare ", " bota ", " coloca ", " poe ", " continua ", " volta "].iter().any(|p| all.contains(p)) && [" musica ", " som ", " spotify ", " playlist ", " musicas ", " video ", " videos ", " youtube "].iter().any(|p| all.contains(p)))
 }
 
 /// Outros pedidos de ação: entre o pedido e o resultado, a voz só avisaria que vai fazer.
 fn about_action(text: &str) -> bool {
-    let w = words(text);
-    let end = &w[w.len().saturating_sub(12)..];
-    end.iter().any(|w| ["abre", "abra", "abrir", "reabre", "pesquisa", "pesquise", "procura", "lembra", "guarda", "anota"].contains(&w.as_str()))
+    request(text).iter().any(|w| ["abre", "abra", "abrir", "reabre", "pesquisa", "pesquise", "procura", "lembra", "guarda", "anota"].contains(&w.as_str()))
 }
 
 /// Depois de um pedido de som, só interessa ouvir o que deu errado ou uma pergunta.
 fn matters(reply: &str) -> bool {
     let w = words(reply);
     !idle_talk(reply) && (reply.contains('?') || w.len() > 14 || w.iter().any(|w| ["nao", "nada", "nenhum", "nenhuma", "erro", "falhou", "faltou", "preciso", "precisa"].contains(&w.as_str())))
+}
+
+/// Depois de tocar, a voz atrapalharia o som. Só vale ouvir um erro ou uma pergunta, por mais longa que seja a resposta.
+fn urgent(reply: &str) -> bool {
+    reply.contains('?') || words(reply).iter().any(|w| ["nao", "nenhum", "nenhuma", "erro", "falhou", "faltou", "preciso", "precisa"].contains(&w.as_str()))
 }
 
 /// O corte de uma despedida: a voz some na pausa antes dela e volta quando ela já teria acabado.
@@ -490,7 +699,8 @@ impl Cut {
 
     /// `None` quando já passou.
     fn step(&mut self, time: f32, pause: bool) -> Option<bool> {
-        self.on |= time >= self.from * 0.8 && pause || time >= self.from * 1.15;
+        // Só numa pausa: ouvir a despedida é melhor que perder uma palavra no meio.
+        self.on |= self.from == 0.0 || time >= self.from * 0.85 && pause;
         (time < self.to).then_some(self.on)
     }
 }
@@ -515,7 +725,7 @@ fn close(a: &str, b: &str) -> bool {
 
 /// O nome dele, também como a transcrição costuma escrever: "Xerox", "Laude".
 fn calls(text: &str) -> bool {
-    words(text).iter().any(|w| w == "shrek" || w.chars().count() > 4 && ["sherex", "xerex", "xerox", "sherek", "claude", "claudi", "claudio"].iter().any(|n| close(w, n)))
+    words(text).iter().any(|w| ["shrek", "cloudy"].contains(&w.as_str()) || w.chars().count() > 4 && ["sherex", "xerex", "xerox", "sherek", "claude", "claudi", "claudio"].iter().any(|n| close(w, n)))
 }
 
 /// No modo de espera dela, a voz do Claude só acorda com uma frase em inglês. Religar a chamada tem o mesmo efeito, só com o nome.
@@ -566,12 +776,17 @@ fn watch(app: AppHandle) {
         let (mut meters, mut loud, mut still, mut told, mut cut): (_, _, u32, (u32, String), Option<Cut>) = (system::meters(), false, 0, Default::default(), None);
         // Um pedido de som, e desde quando a voz se cala por causa dele.
         let (mut asked, mut order): ((u32, String), Option<Instant>) = Default::default();
+        // O que foi posto para tocar, e em qual pedido: até o próximo, a voz não comenta.
+        let (mut tune, mut quiet) = (agent::played(&dir), None::<(Instant, u32)>);
         // Quando a pessoa falou por último: logo depois, a tela é lida mais vezes, para a voz se calar a tempo.
         let (mut ear, mut spoke) = (system::ear(), None::<Instant>);
         // Quando a fala de agora começou, e se o texto dela já foi lido.
         let (mut began, mut fresh) = (Instant::now(), true);
         // A janela da chamada, a conversa nela e quando ela foi lida por inteiro.
         let mut place: Option<(isize, Option<Talk>, Instant)> = None;
+        // A última mensagem de antes desta chamada.
+        let mut base = None;
+        let mut question = 0;
         while live() {
             // O silêncio depois de mexer no som precisa chegar antes da frase.
             for turn in 0..10 {
@@ -586,12 +801,16 @@ fn watch(app: AppHandle) {
                     if let Some(c) = cut.as_mut().filter(|_| fresh) { c.began = began }
                 }
                 still = if loud { 0 } else { still + 1 };
-                let parting = match cut.as_mut().map(|c| c.step(c.began.elapsed().as_secs_f32(), still >= 3)) {
+                let parting = match cut.as_mut().map(|c| c.step(c.began.elapsed().as_secs_f32(), still >= 5)) {
                     Some(Some(on)) => on,
                     Some(None) => { cut = None; false }
                     None => false,
                 };
-                let now = parting || order.is_some_and(|o| o.elapsed() < Duration::from_secs(15)) || state() == "quiet" || agent::hushed(&dir);
+                let latest = agent::played(&dir);
+                if latest != tune { tune = latest; quiet = Some((Instant::now(), asked.0)) }
+                // Com prazo, para um recado que chegue bem depois não se perder.
+                let playing = quiet.is_some_and(|(at, n)| n == asked.0 && at.elapsed() < Duration::from_secs(60) && !(told.0 > n && urgent(&told.1)));
+                let now = playing || parting || order.is_some_and(|o| o.elapsed() < Duration::from_secs(15)) || state() == "quiet" || agent::hushed(&dir);
                 if now != mute { mute = now; system::speech(agent::speech(&dir), mute) }
                 // O texto da resposta surge logo que a voz começa: até ele aparecer, lê mais vezes.
                 if loud && !fresh && turn >= 1 || turn >= 1 && spoke.is_some_and(|s| s.elapsed() < Duration::from_millis(2500)) { break }
@@ -603,7 +822,16 @@ fn watch(app: AppHandle) {
                 place = windows().into_iter().find_map(|h| {
                     let all = look(h);
                     all.iter().any(|(_, n)| END.contains(&n.to_lowercase().as_str())).then(|| {
-                        veil(h, !asking(&all));
+                        let now = card(&all);
+                        // Minimizada, a página congela: volta a ficar só transparente.
+                        if unsafe { IsIconic(HWND(h as _)) }.as_bool() {
+                            BARE.store(false, Ordering::Relaxed);
+                            veil(h, true);
+                            let _ = unsafe { ShowWindow(HWND(h as _), SW_SHOWNOACTIVATE) };
+                        }
+                        // Um pedido que não dá para entender aparece no próprio app.
+                        veil(h, !BARE.load(Ordering::Relaxed) && !(asking(&all) && now.is_none()));
+                        post(&app, now);
                         let talk = place.take().filter(|p| p.0 == h && p.1.as_ref().is_some_and(|t| t.end().is_some_and(|e| !e.is_empty()))).and_then(|p| p.1).or_else(|| Talk::find(h));
                         (h, talk, Instant::now())
                     })
@@ -621,10 +849,8 @@ fn watch(app: AppHandle) {
                     if now.0 != told.0 { cut = None; fresh = true; if !loud { began = Instant::now() } }
                     // O que já estava na tela quando a chamada começou não está sendo dito.
                     if last.is_some() {
-                        let named = lines.last().is_some_and(|l| calls(&l.1));
-                        let heard = lines.last().is_some_and(|l| foreign(&l.1));
                         if now.0 > asked.0 && (matters(&now.1) || !about_sound(&asked.1) && !idle_talk(&now.1) && !foreign(&now.1)) { order = None }
-                        let start = if heard && !named && !about_sound(&lines.last().unwrap().1) || foreign(&now.1) || idle_talk(&now.1) { Some(0) } else { farewell(&now.1, named) };
+                        let start = if foreign(&now.1) || idle_talk(&now.1) { Some(0) } else { farewell(&now.1).filter(|_| !lines.last().is_some_and(|l| greets(&l.1))) };
                         // Se a resposta cresceu durante o corte, ele dura até o novo fim.
                         let on = cut.as_ref().is_some_and(|c| c.on);
                         cut = start.map(|s| Cut { on, ..Cut::new(began, s, now.1.chars().count()) });
@@ -639,6 +865,15 @@ fn watch(app: AppHandle) {
                         if !back(&app, &dir) { break }
                     }
                 }
+                let first = *base.get_or_insert(seen.0.max(told.0));
+                for (n, text) in lines.iter().filter(|l| l.0 > first) { note(&app, *n, true, text) }
+                if let Some(line) = lines.last().filter(|l| l.0 > first && last.as_ref() != Some(l)) {
+                    *HEARD.lock().unwrap() = Some(Instant::now());
+                    if let Some(on) = listens(&line.1) { LISTEN.store(on, Ordering::Relaxed) }
+                }
+                // A pergunta só vale depois de dita: até lá, a voz dele ocupa o ar.
+                if told.0 > first && told.1.trim_end().ends_with('?') { if question != told.0 && !loud && still >= 12 && began.elapsed() > Duration::from_secs(1) { question = told.0; ASKED.store(true, Ordering::Relaxed) } }
+                if told.0 > first && !idle_talk(&told.1) { note(&app, told.0, false, &told.1) }
                 last = Some(lines.last().cloned().unwrap_or(seen));
             }
             system::speech(agent::speech(&dir), state() == "quiet" || mute);
@@ -649,6 +884,7 @@ fn watch(app: AppHandle) {
         }
         agent::quiet(&dir, false);
         voice::dismiss(&app);
+        post(&app, None);
         // O Windows guarda o mudo de cada programa.
         system::speech(agent::speech(&dir), false);
     });
@@ -681,14 +917,13 @@ mod tests {
 
     #[test]
     fn finds_the_farewell() {
-        let rest = |t: &str, named| farewell(t, named).map(|n| t.chars().take(n).collect::<String>());
-        assert_eq!(rest("Por nada, Bia! Se precisar de algo, é só chamar.", false).as_deref(), Some("Por nada, Bia!"));
-        assert_eq!(rest("Oi! Tudo bem? Em que posso te ajudar?", true).as_deref(), Some("Oi!"));
-        assert_eq!(rest("Tô por aqui. Precisa de mais alguma coisa?", true).as_deref(), Some("Tô por aqui."));
-        assert_eq!(rest("Tô por aqui. Precisa de mais alguma coisa?", false).as_deref(), Some(""));
-        assert_eq!(rest("A capital é Camberra. Muita gente pensa que é Sydney.", false), None);
-        assert_eq!(rest("Se precisar, use o cabo. Ele fica na gaveta.", false), None);
-        assert_eq!(rest("Qual playlist eu toco?", false), None);
+        let rest = |t: &str| farewell(t).map(|n| t.chars().take(n).collect::<String>());
+        assert_eq!(rest("Por nada, Bia! Se precisar de algo, é só chamar.").as_deref(), Some("Por nada, Bia!"));
+        assert_eq!(rest("Pronto. Quer mais alguma coisa? É só falar.").as_deref(), Some("Pronto."));
+        for t in ["Pode continuar, Bia, tô aqui.", "Tô sim, Bia, tô te ouvindo. Pode falar.", "Fala aí, o que você precisa?", "Se precisar, é só chamar.", "A capital é Camberra. Muita gente pensa que é Sydney.", "Se precisar, use o cabo. Ele fica na gaveta.", "Qual playlist eu toco?"] { assert_eq!(rest(t), None, "{t}") }
+        for t in ["Tá me escutando, Cláudio?", "Oi!", "Tá me ouvindo agora?", "Cloudy."] { assert!(greets(t), "{t}") }
+        assert!(!greets("Qual é a capital da Austrália?"));
+        for t in ["A gente tá fazendo um sistema que abre tudo sozinho sem você ter que pedir permissão pra nada", "Eu queria que a voz ficasse mais alto quando a pessoa pedir pra ela falar mais perto de mim"] { assert!(!about_action(t) && !about_sound(t), "{t}") }
     }
 
     #[test]
@@ -712,6 +947,33 @@ mod tests {
         let mut c = Cut::new(Instant::now(), 20, 50);
         assert_eq!((c.step(0.5, true), c.step(1.4, false), c.step(1.5, true), c.step(2.0, false), c.step(9.0, false)), (Some(false), Some(false), Some(true), Some(true), None));
         assert_eq!(Cut::new(Instant::now(), 0, 20).step(0.0, false), Some(true));
+    }
+
+    #[test]
+    fn stays_quiet_after_playing() {
+        for t in ["Vídeo aberto.", "Já está tocando.", "Tocando.", "Reabri o do Kim Kataguiri.", "Cameron Winter, \"Love Takes Miles\".", "Coloquei para tocar a playlist de rock que você pediu, com as músicas mais ouvidas do momento no YouTube."] { assert!(!urgent(t), "{t}") }
+        for t in ["Não achei esse vídeo.", "Qual das duas playlists?", "O Spotify precisa estar aberto."] { assert!(urgent(t), "{t}") }
+        for t in ["Coloca um vídeo do Kim.", "Bota uma playlist no YouTube"] { assert!(about_sound(t), "{t}") }
+    }
+
+    #[test]
+    fn hears_the_video_only_when_asked() {
+        for t in ["Escuta o vídeo aí.", "Sherex, ouve essa música", "Presta atenção no vídeo e me resume"] { assert_eq!(listens(t), Some(true), "{t}") }
+        for t in ["Para de escutar o vídeo.", "Não escuta a música"] { assert_eq!(listens(t), Some(false), "{t}") }
+        for t in ["Pausa o vídeo.", "Tá me ouvindo?", "Toca uma música"] { assert_eq!(listens(t), None, "{t}") }
+    }
+
+    #[test]
+    fn understands_the_permission() {
+        let (g, t, b) = (UIA_GroupControlTypeId, UIA_TextControlTypeId, UIA_ButtonControlTypeId);
+        let make = |v: &[(UIA_CONTROLTYPE_ID, &str)]| v.iter().map(|(k, n)| (*k, n.to_string())).collect::<Vec<_>>();
+        let ask = [(t, "O Claude respondeu: Oi."), (b, "Copiar"), (g, ""), (t, "Permitir que o Claude"), (t, " "), (t, "use"), (t, "abrir site (sherex)"), (t, "?"), (t, "endereco: youtube.com"), (b, "Negar"), (t, "Negar"), (b, "Sempre permitir"), (b, "Permitir uma vez"), (t, "Modo chat"), (b, "Enviar")];
+        let c = card(&make(&ask)).unwrap();
+        assert_eq!((c.text, c.options), (vec!["Permitir que o Claude use abrir site (sherex)?".to_string(), "endereco: youtube.com".into()], vec!["Negar".to_string(), "Sempre permitir".into(), "Permitir uma vez".into()]));
+        // Sem como negar, com botões repetidos ou só citada na conversa, quem mostra é o app.
+        assert_eq!(card(&make(&[(t, "Permitir que o Claude"), (t, "?"), (b, "Permitir")])), None);
+        assert_eq!(card(&make(&[(t, "Permitir que o Claude"), (t, "?"), (b, "Negar"), (b, "Permitir"), (b, "Permitir")])), None);
+        assert_eq!(card(&make(&[(t, "Permitir que o Claude abra o site?"), (b, "Copiar")])), None);
     }
 
     /// Quanto custa ler a janela.

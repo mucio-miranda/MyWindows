@@ -164,6 +164,34 @@ pub fn hold(place: &str) {
     if let Ok(s) = target(place) { if playing(&s) { let _ = s.TryPauseAsync().and_then(|o| o.get()); } }
 }
 
+/// Os programas que estão tocando algo agora.
+pub fn players() -> Vec<String> {
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    let list = || -> Result<Vec<String>> { Ok(Sessions::RequestAsync()?.get()?.GetSessions()?.into_iter().filter(playing).map(|s| source(&s)).filter(|s| !s.contains("claude")).collect()) };
+    list().unwrap_or_default()
+}
+
+/// O som abaixado enquanto a pessoa fala com o Sherex. Ao soltar, volta ao que era, a não ser que alguém o tenha mudado no meio.
+pub struct Duck(Vec<(ISimpleAudioVolume, f32, f32)>);
+
+pub fn duck() -> Duck {
+    let all = players().iter().flat_map(|p| channels(p).unwrap_or_default()).collect::<Vec<_>>();
+    Duck(all.into_iter().filter_map(|c| unsafe {
+        let was = c.GetMasterVolume().ok()?;
+        c.SetMasterVolume(was * 0.2, std::ptr::null()).ok()?;
+        Some((c, was, was * 0.2))
+    }).collect())
+}
+
+impl Drop for Duck {
+    fn drop(&mut self) {
+        // De trás para a frente: um canal que apareceu duas vezes volta ao primeiro valor.
+        for (c, was, low) in self.0.iter().rev() {
+            unsafe { if c.GetMasterVolume().is_ok_and(|now| (now - low).abs() < 0.01) { let _ = c.SetMasterVolume(*was, std::ptr::null()); } }
+        }
+    }
+}
+
 /// Volume só do programa que está tocando, como no misturador do Windows.
 /// Um programa pode ter vários canais de som; todos mudam juntos.
 fn channels(source: &str) -> Result<Vec<ISimpleAudioVolume>> {

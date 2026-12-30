@@ -176,8 +176,8 @@ fn arrange(pins: &[(String, String)], open: Vec<(isize, String, String)>, front:
 fn refresh(app: &AppHandle, owners: &mut HashMap<isize, (String, String)>) {
     let mut all: Vec<isize> = Vec::new();
     let _ = unsafe { EnumWindows(Some(collect), LPARAM(&mut all as *mut _ as isize)) };
-    // Do próprio app só entram o painel e as janelas de ajustes.
-    let own: Vec<isize> = app.webview_windows().iter().filter(|(l, _)| !l.starts_with("edit-") && *l != "panel").filter_map(|(_, w)| w.hwnd().ok().map(|h| h.0 as isize)).collect();
+    // Do próprio app só entram o painel, o cérebro e as janelas de ajustes.
+    let own: Vec<isize> = app.webview_windows().iter().filter(|(l, _)| !l.starts_with("edit-") && *l != "panel" && *l != "brain").filter_map(|(_, w)| w.hwnd().ok().map(|h| h.0 as isize)).collect();
     all.retain(|h| !own.contains(h));
     owners.retain(|h, _| all.contains(h));
     let open: Vec<_> = all.into_iter().filter_map(|h| {
@@ -433,10 +433,17 @@ pub async fn dock_act(window: WebviewWindow, id: String, action: String, target:
             None => front(windows.iter().copied().find(|h| !unsafe { IsIconic(*h) }.as_bool()).unwrap_or(windows[0])),
         },
         "click" | "new" if id == SELF => widgets::open_panel(app),
+        // Durante a chamada a janela do Claude está transparente e fora da barra: o clique a mostra.
+        "click" | "new" if id.to_lowercase().contains("claude_pzs8sxrjxfjjc") && crate::call::reveal() => {}
         "click" | "new" => {
             let pinned = settings(app).pins.is_some_and(|p| p.contains(&id));
             if item.is_none() && !pinned { return Err("esse app não está na barra".into()) }
             apps::launch(&id)?
+        }
+        "admin" if id != SELF => {
+            let pinned = settings(app).pins.is_some_and(|p| p.contains(&id));
+            if item.is_none() && !pinned { return Err("esse app não está na barra".into()) }
+            apps::launch_admin(&id)?
         }
         _ => return Err("ação desconhecida".into()),
     }

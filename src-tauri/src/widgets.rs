@@ -4,17 +4,18 @@ use windows::{
     core::w,
     Win32::{
         Foundation::HWND,
-        UI::WindowsAndMessaging::{FindWindowW, SetWindowLongPtrW, GWLP_HWNDPARENT},
+        UI::WindowsAndMessaging::{FindWindowW, GetForegroundWindow, GetWindowThreadProcessId, SetWindowLongPtrW, SetWindowPos, GWLP_HWNDPARENT, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE},
     },
 };
 
 pub const PANEL: &str = "panel";
+pub const BRAIN: &str = "brain";
 const EDIT: &str = "edit-";
 const EDIT_WIDTH: f64 = 388.0;
 
 /// Janelas de ajuste: flutuam sobre os apps e somem das capturas de tela.
 pub fn floats(label: &str) -> bool {
-    label == PANEL || dock::is(label) || island::own(label) || label.starts_with(EDIT)
+    label == PANEL || label == BRAIN || dock::is(label) || island::own(label) || label.starts_with(EDIT)
 }
 
 /// Deixa as janelas abertas iguais à configuração.
@@ -25,7 +26,7 @@ pub fn sync(app: &AppHandle) {
     let widgets = app.state::<App>().config.lock().unwrap().widgets.clone();
     for (label, window) in app.webview_windows() {
         let id = label.strip_prefix(EDIT).unwrap_or(&label);
-        if label != PANEL && label != intro::INTRO && !dock::is(&label) && !label.starts_with(live::WALL) && !island::own(&label) && !widgets.contains_key(id) {
+        if label != PANEL && label != BRAIN && label != intro::INTRO && !dock::is(&label) && !label.starts_with(live::WALL) && !island::own(&label) && !widgets.contains_key(id) {
             let _ = window.destroy();
         }
     }
@@ -176,6 +177,64 @@ fn float(app: &AppHandle, label: &str, title: &str, size: (f64, f64), place: Opt
 pub fn open_panel(app: &AppHandle) {
     float(app, PANEL, "MyWindows", (788.0, 588.0), None);
 }
+
+/// A tela do cérebro, do tamanho que couber no monitor.
+pub fn open_brain(app: &AppHandle) {
+    let room = app.primary_monitor().ok().flatten().map_or((1200.0, 800.0), |m| { let a = m.work_area().size.to_logical::<f64>(m.scale_factor()); (a.width, a.height) });
+    float(app, BRAIN, "Cérebro", ((room.0 - 60.0).min(1208.0), (room.1 - 40.0).min(808.0)), None);
+}
+
+/// Tamanho e lugar de antes da tela cheia, de cada janela que está assim.
+static BEFORE: std::sync::Mutex<Vec<(String, Rect)>> = std::sync::Mutex::new(Vec::new());
+
+/// Ocupa o monitor inteiro, por cima da barra e da ilha, ou volta ao tamanho de antes. Devolve se ficou em tela cheia.
+pub fn full(window: &WebviewWindow) -> tauri::Result<bool> {
+    let mut all = BEFORE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(i) = all.iter().position(|(l, _)| l == window.label()) {
+        let (_, (p, s)) = all.remove(i);
+        drop(all);
+        window.set_always_on_top(false)?;
+        window.set_size(s)?;
+        window.set_position(p)?;
+        return Ok(false);
+    }
+    let Some(m) = window.current_monitor()? else { return Ok(false) };
+    all.push((window.label().into(), (window.outer_position()?, window.outer_size()?)));
+    drop(all);
+    window.set_position(*m.position())?;
+    window.set_size(*m.size())?;
+    window.set_always_on_top(true)?;
+    window.set_focus()?;
+    Ok(true)
+}
+
+/// Em tela cheia a janela só fica por cima de tudo enquanto está em uso. Com outro programa na frente, ela passa para trás dele.
+pub fn full_focus(window: &tauri::Window, focused: bool) {
+    if !BEFORE.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(l, _)| l == window.label()) { return }
+    let still = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    if focused {
+        // Direto no Windows: o Tauri acha que ela nunca deixou de estar por cima e não faria nada.
+        if let Ok(own) = window.hwnd() { let _ = unsafe { SetWindowPos(HWND(own.0 as _), Some(HWND_TOPMOST), 0, 0, 0, 0, still) }; }
+        return;
+    }
+    let window = window.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        let Ok(own) = window.hwnd() else { return };
+        unsafe {
+            let (front, mut pid) = (GetForegroundWindow(), 0);
+            GetWindowThreadProcessId(front, Some(&mut pid));
+            // As folhas da ilha são nossas e abrem por cima dela.
+            if front.is_invalid() || pid == std::process::id() { return }
+            let own = HWND(own.0 as _);
+            let _ = SetWindowPos(own, Some(HWND_NOTOPMOST), 0, 0, 0, 0, still);
+            let _ = SetWindowPos(own, Some(front), 0, 0, 0, 0, still);
+        }
+    });
+}
+
+/// Fechada em tela cheia, a janela volta a abrir no tamanho normal.
+pub fn forget_full(label: &str) { BEFORE.lock().unwrap_or_else(|e| e.into_inner()).retain(|(l, _)| l != label) }
 
 /// Abre ao lado do widget, do lado em que couber.
 pub fn open_edit(app: &AppHandle, id: &str) {

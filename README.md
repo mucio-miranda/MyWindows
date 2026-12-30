@@ -28,6 +28,12 @@ No YouTube, ele busca e já dá play na aba aberta, seja vídeo ou playlist. Tam
 
 O que ele conhece fica em `%APPDATA%\local.mywindows\sherex`: `projetos.json` tem os projetos (na primeira vez, as pastas de Documentos com git ou Claude Code), `sobre.md` é um texto livre sobre você e `memoria.md` guarda as lembranças. Os trabalhos entregues ficam em `pedidos`.
 
+O cérebro reúne suas notas em Markdown, de qualquer pasta, como um cofre do Obsidian. O Sherex procura nelas quando você pergunta, e uma tela própria mostra tudo por projeto e por tema, que você mesmo cria: decidir o que fica, marcar para que serve, mudar várias de uma vez e remover com desfazer. A tela abre numa rede: listas, itens, projetos e anotações viram pontos ligados entre si, que se arrastam, aproximam e acendem com a busca. Ela abre em Painel > Sherex, pela bandeja ou com o botão direito no ícone do MyWindows. As pastas ficam em `cerebro.json`, no formato `[{ "nome": "Ideias", "pasta": "C:\\Notas", "gerencia": true }]`; sem `gerencia`, a pasta é só para leitura.
+
+"Salva isso" guarda um site, ferramenta, livro ou ideia na lista certa, sem repetir. As listas são arquivos Markdown na subpasta `Listas` da pasta marcada com `"gerencia": true`; cada parte pode ser uma tabela ou uma lista com marcadores.
+
+"Quero começar um projeto" cria a pasta com guia, a ideia escrita, git local e a primeira sessão do Claude Code. Os tipos de projeto, as pastas de cada um e as regras podem ser definidos em `novo-projeto.json`, na pasta de dados do Sherex; sem ele, valem os tipos código e conteúdo, em `Documentos\Projetos`.
+
 Para a música, é preciso ter Spotify Premium e criar um app gratuito no [Spotify for Developers](https://developer.spotify.com/dashboard), com o Redirect URI `http://127.0.0.1:43117/callback`. Depois, cole o Client ID em Painel > Sherex. A autorização vale por 6 meses.
 
 ### Barra de tarefas
@@ -121,6 +127,7 @@ Rust no sistema e TypeScript sem framework na interface.
 - O widget de uso lê o login do Claude Code e o envia só à Anthropic, para consultar o limite. Esse endereço não é documentado e pode deixar de funcionar.
 - As perguntas ao Claude contam no limite do seu plano. Dentro do widget, ele só pesquisa na web, sem acesso aos seus arquivos.
 - O Sherex é instruído a usar só as ferramentas dele, sem ler seus arquivos nem rodar comandos livres. No modo voz, soma a elas os recados entre sessões e a extensão do Chrome, que segue as permissões do Claude. A cada pergunta, o Claude recebe os nomes e as pastas dos projetos, o `sobre.md` e a memória e, quando você pede, os títulos das sessões, os nomes das abas do Chrome e o conteúdo da página em que ele for mexer.
+- O cérebro lê só as pastas listadas em `cerebro.json`, na pasta de dados do Sherex, e guarda no computador um índice do texto delas. A tela dele só muda pastas marcadas com `"gerencia": true`: escreve no cabeçalho da nota e move o que você remove para `_apagados`, na própria pasta. O Claude só recebe os trechos achados quando o Sherex procura. "Salva isso" escreve só na subpasta `Listas` dela.
 - O áudio avulso é transcrito no computador e descartado: só o texto vai para o Claude. No modo voz, quem ouve é o app do Claude, e o áudio da chamada vai para a Anthropic.
 - O acesso ao Spotify fica cifrado para a sua conta do Windows e só é enviado ao próprio Spotify. Ele permite ver suas playlists, aparelhos e músicas curtidas, salvar ou tirar a música atual e comandar a reprodução. As capas da fila vêm dos servidores do Spotify.
 - A ilha lê as notificações do banco local do Windows, só para mostrar. Do teclado, ela repara apenas na tecla Windows apertada sozinha, e dá para desligar isso.
