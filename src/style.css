@@ -156,6 +156,7 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
 .mod-body .text, .off { justify-self: start; }
 .ready { position: sticky; top: 0; z-index: 1; background: var(--track); backdrop-filter: blur(20px); }
 .search { width: 100%; height: 40px; padding: 0 16px; border: 0; border-radius: 99px; background: var(--fill); color: inherit; font: inherit; font-size: 14px; outline: 0; text-shadow: inherit; }
+[data-keep="spotify"] { margin: 8px 0; }
 .search:focus { background: var(--track); }
 .search::placeholder { color: var(--muted); opacity: 1; }
 .search::-webkit-search-cancel-button { display: none; }
@@ -219,6 +220,17 @@ button:disabled { opacity: .5; }
 .seek input::-webkit-slider-runnable-track { height: 6px; border-radius: 99px; background: linear-gradient(90deg, var(--text) var(--at, 0%), var(--track) 0); }
 .seek input::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -4px; border-radius: 50%; background: #fff; }
 .player .heart { margin-left: auto; align-self: start; flex: none; } .heart[aria-pressed="true"] { color: #1ed760; } .heart[aria-pressed="true"] svg { fill: currentColor; }
+.heart.unsure { opacity: .45; }
+.player small { display: block; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.keys { align-items: center; } .keys .go { width: 54px; height: 54px; background: rgb(var(--ink) / .92); color: var(--on-ink); } .keys .go:hover { background: rgb(var(--ink)); }
+.keys .mode { background: none; opacity: .6; } .keys .mode:hover { background: var(--fill); opacity: 1; } .keys .mode[aria-pressed="true"] { color: #1ed760; opacity: 1; } .keys .mode:disabled { background: none; opacity: .25; }
+.queue { display: grid; gap: 2px; max-height: 214px; margin: 10px 0 0; overflow-y: auto; } .queue::-webkit-scrollbar { display: none; }
+.queue button { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; align-items: center; padding: 6px; border-radius: 15px; text-align: left; }
+.queue button:hover { background: var(--fill); } .queue button[aria-pressed="true"] { background: var(--track); }
+.queue img, .queue i { width: 40px; height: 40px; border-radius: 9px; object-fit: cover; background: var(--fill); }
+.queue b, .queue small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .queue b { font-weight: 500; }
+.grant { gap: 12px; } .grant .pill { flex: none; }
 .keys { display: flex; justify-content: center; gap: 14px; } .keys .round { width: 44px; height: 44px; } .keys svg { width: 20px; height: 20px; }
 .nets { display: grid; gap: 4px; }
 .nets button { display: grid; grid-template-columns: 16px 1fr auto; gap: 12px; align-items: center; height: 44px; padding: 0 14px; border-radius: 14px; text-align: left; }

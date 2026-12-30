@@ -27,7 +27,7 @@ fn whole(r: &RECT, screen: &RECT) -> bool {
 }
 
 /// O monitor tomado por um app em tela cheia. Janela maximizada tem barra de título e não conta.
-fn taken() -> Option<RECT> {
+pub fn taken() -> Option<RECT> {
     unsafe {
         let front: HWND = GetForegroundWindow();
         let mut pid = 0;

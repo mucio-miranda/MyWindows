@@ -269,7 +269,7 @@ pub async fn voice_start(window: WebviewWindow, unmute: bool) -> Result<(), Stri
         island::mood(&app, &label, "listening");
         let result = record(&order, |level| {
             let v = json!({ "level": (level * 9.0).sqrt().min(1.0) });
-            if label == island::AGENT { let _ = app.emit_to(island::ISLAND, "voice", v.clone()); }
+            if label == island::AGENT { island::faces(&app, "voice", v.clone()); }
             tell(v);
         }).and_then(|sound| {
             let port = server.join().map_err(|_| "O Whisper não abriu.".to_string())??;

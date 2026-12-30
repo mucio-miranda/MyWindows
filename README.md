@@ -17,14 +17,16 @@ Uma peça de vidro com relógio, som, Spotify, apps, notificações, clima, Wi-F
 - **Dois formatos:** cápsula no topo da tela ou quadrada na lateral.
 - **Encaixe em apps:** com um app maximizado, ela ocupa o trecho livre da barra de título, sem cobrir abas nem botões. Com pouco espaço, encolhe até sobrar só o mascote.
 - **Posição:** arraste por qualquer ponto, até para outro monitor. A ordem dos itens fica nos ajustes, numa lista de arrastar.
-- **Spotify:** volume próprio e um botão para salvar a música.
-- **Mascote:** segue o mouse com os olhos e abre a conversa com o Sherex, por texto ou por voz (Ctrl+Shift+Espaço).
+- **Spotify:** capa, posição, volume próprio e um botão para salvar a música. Com a conta conectada no painel, mostra também a fila, as playlists, o aleatório e a repetição.
+- **Mascote:** segue o mouse com os olhos e abre a conversa com o Sherex, por texto ou por voz (Ctrl+Shift+Espaço). Arraste-o para fora e ele vira um avatar solto na tela, com a conversa ao lado. Para devolver, solte-o na ilha ou clique no lugar vazio dele.
 
 ### Sherex
 
-O agente da ilha, movido pelo Claude Code instalado no computador. Ele reabre as sessões do Claude Code que estavam abertas ao desligar, abre projetos no terminal, abre apps e guarda lembranças. As sessões abrem em abas do [Warp](https://www.warp.dev) ou, sem ele, no terminal padrão.
+O agente da ilha, movido pelo Claude Code instalado no computador. Ele reabre as sessões do Claude Code que estavam abertas ao desligar, abre projetos no terminal, abre apps, toca playlists do Spotify, controla o som e guarda lembranças. Um trabalho longo, como uma pesquisa, vira uma sessão na pasta do projeto, já com o pedido entregue. As sessões abrem em abas do [Warp](https://www.warp.dev) ou, sem ele, no terminal padrão.
 
-O que ele conhece fica em `%APPDATA%\local.mywindows\sherex`: `projetos.json` tem os projetos (na primeira vez, as pastas de Documentos com git ou Claude Code), `sobre.md` é um texto livre sobre você e `memoria.md` guarda as lembranças.
+O que ele conhece fica em `%APPDATA%\local.mywindows\sherex`: `projetos.json` tem os projetos (na primeira vez, as pastas de Documentos com git ou Claude Code), `sobre.md` é um texto livre sobre você e `memoria.md` guarda as lembranças. Os trabalhos entregues ficam em `pedidos`.
+
+Para as playlists, é preciso ter Spotify Premium e criar um app gratuito no [Spotify for Developers](https://developer.spotify.com/dashboard), com o Redirect URI `http://127.0.0.1:43117/callback`. Depois, cole o Client ID em Painel > Sherex. A autorização vale por 6 meses.
 
 ### Barra de tarefas
 
@@ -114,6 +116,7 @@ Rust no sistema e TypeScript sem framework na interface.
 - As perguntas ao Claude contam no limite do seu plano. Dentro do widget, ele só pesquisa na web, sem acesso aos seus arquivos.
 - O Sherex não lê seus arquivos nem roda comandos livres: só usa as ferramentas dele. A cada pergunta, o Claude recebe os nomes e as pastas dos projetos, o `sobre.md` e a memória e, quando você pede, os títulos das sessões.
 - O áudio da voz é transcrito no computador e descartado. Só o texto da pergunta vai para o Claude.
+- O acesso ao Spotify fica cifrado para a sua conta do Windows e só é enviado ao próprio Spotify. Ele permite ver suas playlists, aparelhos e músicas curtidas, salvar ou tirar a música atual e comandar a reprodução. As capas da fila vêm dos servidores do Spotify.
 - A ilha lê as notificações do banco local do Windows, só para mostrar. Do teclado, ela repara apenas na tecla Windows apertada sozinha, e dá para desligar isso.
 - Para a bandeja, a barra recebe os ícones que os programas mandam ao Windows e os repassa a ele. Para salvar uma música, ela lê o nome do botão de salvar na janela do Spotify. Nada disso sai do computador.
 - O clima vem do Open-Meteo, que recebe o que você digita na busca e a cidade escolhida.

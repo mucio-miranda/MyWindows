@@ -8,11 +8,14 @@ import { startOrder } from '../panel/order'
 import { condition, picture } from '../widgets/weather'
 import { COG, icon, SPEAKER, type Data } from './items'
 
-interface State extends Data { sheet?: string | null; mic?: boolean | null; wifi?: boolean | null; bluetooth?: boolean | null; brightness?: number | null; cpu?: number | null; memory?: number | null; dark?: boolean | null; outputs?: { id: string; name: string; on: boolean }[] | null; inputs?: State['outputs']; networks?: { name: string; signal: number; on: boolean; known: boolean }[] | null }
+interface State extends Data { sheet?: string | null; mic?: boolean | null; wifi?: boolean | null; bluetooth?: boolean | null; brightness?: number | null; cpu?: number | null; memory?: number | null; dark?: boolean | null; outputs?: { id: string; name: string; on: boolean }[] | null; inputs?: State['outputs']; networks?: { name: string; signal: number; on: boolean; known: boolean }[] | null; spot?: Spot | null }
+interface Track { uri: string; title: string; by: string; image: string | null }
+/** O que a conta conectada conta do player. Vazio sem conexão. */
+interface Spot { library?: boolean; shuffle?: boolean | null; repeat?: 'off' | 'context' | 'track' | null; context?: string | null; from?: string | null; next?: Track[]; lists?: { name: string; uri: string; image: string | null }[]; problem?: string; loading?: boolean; fixed?: { shuffle: boolean; repeat: boolean } }
 interface Entry { id: string; name: string }
 interface Note { id: number; app: string; name: string; title: string; body: string; at: number }
 
-let state: State = {}, month = 0, apps: Entry[] | null = null, notes: Note[] | null = null, query = '', problem = '', sure = '', cover = ''
+let state: State = {}, month = 0, apps: Entry[] | null = null, notes: Note[] | null = null, query = '', problem = '', sure = '', cover = '', tab = 'next', granting = false
 /** Últimos apps abertos por aqui. Fica só neste computador. */
 let recent: string[] = JSON.parse(localStorage.getItem('recent') ?? '[]')
 const icons = new Map<string, ImageBitmap | null>()
@@ -109,16 +112,44 @@ const bell = () => `${head('Notificações', notes?.length ? '<button class="pil
   ${problem ? `<p role="alert">${escape(problem)}</p>` : !notes ? '<p class="muted">Carregando</p>' : notes.length ? `<div class="notes">${notes.map(n => `<button class="note" data-action="app" data-value="${escape(n.app)}">${art(n.app)}<span><span class="row"><small class="muted">${escape(n.name)}</small><small class="muted">${ago(n.at)}</small></span><b>${escape(n.title)}</b>${n.body ? `<span class="body">${escape(n.body)}</span>` : ''}</span></button>`).join('')}</div>` : '<p class="muted">Nada novo por aqui.</p>'}`
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
-const heart = () => { const on = !!state.liked, label = on ? 'Tirar das músicas curtidas' : 'Salvar nas músicas curtidas'; return `<button class="round heart" data-action="act" data-value="${on ? 'unlike' : 'like'}" aria-pressed="${on}" aria-label="${label}" title="${label}">${icon('<path d="M8 13.4S2.2 10 2.2 6.1A3 3 0 0 1 8 4.9a3 3 0 0 1 5.8 1.2C13.8 10 8 13.4 8 13.4z"/>')}</button>` }
+/** Sem resposta do Spotify, o coração fica apagado em vez de dizer que a música não está salva. */
+const heart = () => { const on = !!state.liked, label = on ? 'Tirar das músicas curtidas' : 'Salvar nas músicas curtidas'; return `<button class="round heart${typeof state.liked === 'boolean' ? '' : ' unsure'}" data-action="act" data-value="${on ? 'unlike' : 'like'}" aria-pressed="${on}" aria-label="${label}" title="${label}">${icon('<path d="M8 13.4S2.2 10 2.2 6.1A3 3 0 0 1 8 4.9a3 3 0 0 1 5.8 1.2C13.8 10 8 13.4 8 13.4z"/>')}</button>` }
+const PLAY = '<path d="M5 3.2L12.5 8 5 12.8z"/>'
+const SHUFFLE = '<path d="M2 4.5h2.2c3.6 0 3.9 7 7.6 7H14M2 11.5h2.2c1.3 0 2-.9 2.6-2M9.2 6.5c.6-1.1 1.3-2 2.6-2H14M12.2 2.7L14 4.5l-1.8 1.8M12.2 9.7l1.8 1.8-1.8 1.8"/>'
+const REPEAT = '<path d="M11 1.8l2 2-2 2M13 3.8H5.2a2.7 2.7 0 0 0-2.7 2.7v1M5 14.2l-2-2 2-2M3 12.2h7.8a2.7 2.7 0 0 0 2.7-2.7v-1"/>'
+const mode = (action: string, next: string, on: boolean, label: string, body: string, fixed = false) => `<button class="round mode"${fixed ? ' disabled' : ''} data-action="${action}" data-value="${next}" aria-pressed="${on}" aria-label="${label}" title="${fixed ? 'O Spotify não deixa mudar isso nesta reprodução' : label}">${icon(body)}</button>`
+
+function keys(playing: boolean, s?: Spot | null) {
+  const more = s && typeof s.shuffle === 'boolean', repeat = s?.repeat ?? 'off'
+  const [next, label] = { off: ['context', 'Repetir tudo'], context: ['track', 'Repetir só esta música'], track: ['off', 'Parar de repetir'] }[repeat]
+  return `<div class="keys">${more ? mode('shuffle', String(!s.shuffle), !!s.shuffle, s.shuffle ? 'Desligar o aleatório' : 'Ligar o aleatório', SHUFFLE, s.fixed?.shuffle) : ''}${round('act', 'previous', 'Anterior', '<path d="M12 3.5v9L5.5 8zM4 3.5v9"/>')}<button class="round go" data-action="act" data-value="media" aria-label="${playing ? 'Pausar' : 'Tocar'}" title="${playing ? 'Pausar' : 'Tocar'}">${icon(playing ? '<path d="M5.5 3.5v9M10.5 3.5v9"/>' : PLAY)}</button>${round('act', 'next', 'Próxima', '<path d="M4 3.5v9L10.5 8zM12 3.5v9"/>')}${more ? mode('repeat', next, repeat !== 'off', label, REPEAT + (repeat === 'track' ? '<path d="M7.3 7l.9-.6v3.4"/>' : ''), s.fixed?.repeat) : ''}</div>`
+}
+
+const line = (action: string, uri: string, image: string | null, title: string, by: string, on = false) => `<button data-action="${action}" data-value="${escape(uri)}" aria-pressed="${on}" title="Tocar ${escape(title)}">${image ? `<img src="${escape(image)}" alt="" loading="lazy">` : '<i></i>'}<span><b>${escape(title)}</b>${by ? `<small class="muted">${escape(by)}</small>` : ''}</span></button>`
+
+/** A fila e as playlists, uma de cada vez. */
+function shelf(s?: Spot | null) {
+  if (!s) return '<p class="muted">Para ver a fila e as playlists, conecte o Spotify em Painel, Sherex.</p>'
+  if (s.loading) return '<p class="muted">Carregando a fila</p>'
+  if (s.problem) return `<p class="muted" role="status">${escape(s.problem)}</p>`
+  const next = s.next ?? [], lists = s.lists ?? [], view = next.length ? tab : 'lists'
+  if (!next.length && !lists.length) return ''
+  const rows = view === 'next' ? next.map(t => line('song', t.uri, t.image, t.title, t.by)) : lists.map(l => line('list', l.uri, l.image, l.name, l.uri === s.context ? 'Tocando agora' : '', l.uri === s.context))
+  return `<div><div class="choices">${next.length ? `<button data-action="tab" data-value="next" aria-pressed="${view === 'next'}">A seguir</button>` : ''}<button data-action="tab" data-value="lists" aria-pressed="${view === 'lists'}">Playlists</button></div>
+    <div class="queue">${rows.join('')}</div></div>
+    ${s.library ? '' : `<div class="row grant"><small class="muted">${granting ? 'Autorize no navegador que se abriu.' : 'Falta uma permissão para o coração mostrar as músicas já salvas.'}</small><button class="pill" data-action="grant" data-value="">${granting ? 'Tentar de novo' : 'Autorizar'}</button></div>`}`
+}
+
 function player() {
-  const m = state.media
-  if (!m && state.player) return `${head('Spotify')}<div class="player">${art(state.player)}<span><b>Pronto para tocar</b><span class="muted">Continua de onde você parou.</span></span></div>
-    <div class="keys">${round('act', 'media', 'Tocar', '<path d="M5 3.2L12.5 8 5 12.8z"/>')}</div>`
+  const m = state.media, s = state.spot, alert = problem ? `<p role="alert">${escape(problem)}</p>` : ''
+  if (!m && state.player) return `${head('Spotify')}${alert}<div class="player">${art(state.player)}<span><b>Pronto para tocar</b><span class="muted">Continua de onde você parou.</span></span></div>
+    ${keys(false)}${shelf(s)}`
   if (!m) return `${head('Tocando agora')}<p class="muted">Nada tocando. Quando houver música ou vídeo, os controles aparecem aqui.</p>`
-  return `${head(m.spotify ? 'Spotify' : 'Tocando agora')}<div class="player">${cover ? `<img src="${cover}" alt="">` : ''}<span><b>${escape(m.title)}</b><span class="muted">${escape(m.artist)}</span></span>${m.spotify ? heart() : ''}</div>
+  return `${head(m.spotify ? 'Spotify' : 'Tocando agora')}${alert}<div class="player">${cover ? `<img src="${cover}" alt="">` : ''}<span>${m.spotify && s?.from ? `<small class="muted">${escape(s.from)}</small>` : ''}<b>${escape(m.title)}</b><span class="muted">${escape(m.artist)}</span></span>${m.spotify ? heart() : ''}</div>
     ${m.end ? `<label class="seek"><input type="range" min="0" max="${m.end}" data-slide="seek" aria-label="Posição"><span class="num muted" data-text="now"></span><span class="num muted">${clock(m.end)}</span></label>` : ''}
-    <div class="keys">${round('act', 'previous', 'Anterior', '<path d="M12 3.5v9L5.5 8zM4 3.5v9"/>')}${round('act', 'media', m.playing ? 'Pausar' : 'Tocar', m.playing ? '<path d="M5.5 3.5v9M10.5 3.5v9"/>' : '<path d="M5 3.2L12.5 8 5 12.8z"/>')}${round('act', 'next', 'Próxima', '<path d="M4 3.5v9L10.5 8zM12 3.5v9"/>')}</div>
-    ${typeof m.volume === 'number' ? `<div class="box">${slider('player', m.spotify ? 'Volume do Spotify' : 'Volume da música', '<path d="M2.5 6.2v3.6h2.3L8 12.6V3.4L4.8 6.2zM10.3 6.2a2.6 2.6 0 0 1 0 3.6M12.2 4.4a5.2 5.2 0 0 1 0 7.2"/>')}</div>` : ''}`
+    ${keys(m.playing, m.spotify ? s : null)}
+    ${typeof m.volume === 'number' ? slider('player', m.spotify ? 'Volume do Spotify' : 'Volume da música', '<path d="M2.5 6.2v3.6h2.3L8 12.6V3.4L4.8 6.2zM10.3 6.2a2.6 2.6 0 0 1 0 3.6M12.2 4.4a5.2 5.2 0 0 1 0 7.2"/>') : ''}
+    ${m.spotify ? shelf(s) : ''}`
 }
 
 const wifi = () => `${head('Redes Wi-Fi', round('view', 'controls', 'Voltar aos controles', '<path d="M10 3.5L5.5 8l4.5 4.5"/>'))}
@@ -232,6 +263,17 @@ export async function startSheet(card: HTMLElement, config: () => Config, render
     if (actIsland(action, value, config())) return
     if (action === 'close') closeWindow()
     if (action === 'act') act(value)
+    if (action === 'tab') { tab = value; show() }
+    if (action === 'grant') { granting = true; problem = ''; show(); invoke('spotify_connect', { client: '' }).catch(e => { granting = false; fail(e) }) }
+    if (['shuffle', 'repeat', 'list', 'song'].includes(action)) {
+      const s = state.spot, next = s?.next ?? []
+      problem = ''
+      // Muda na hora; a resposta do Spotify confirma ou corrige.
+      if (s && action === 'shuffle') s.shuffle = value === 'true'
+      if (s && action === 'repeat') s.repeat = value as Spot['repeat']
+      show()
+      invoke('spotify_act', { name: action, value, from: action === 'song' ? s?.context ?? null : null, uris: next.slice(next.findIndex(t => t.uri === value)).map(t => t.uri) }).catch(fail)
+    }
     if (action === 'view') view(value)
     if (action === 'app') launch(value)
     if (action === 'output') invoke('pick_output', { id: value }).catch(fail)
@@ -244,6 +286,7 @@ export async function startSheet(card: HTMLElement, config: () => Config, render
   })
   startOrder(card, order => updateConfig({ island: { items: order } }))
   startCity(card, show, city => updateConfig({ island: { city } }))
+  getCurrentWindow().listen<string | null>('spotify', e => { granting = false; problem = e.payload ?? ''; show() })
   getCurrentWindow().listen<State>('island', ({ payload }) => {
     const other = payload.sheet && payload.sheet !== state.sheet, song = state.media?.title
     state = { ...state, ...payload }

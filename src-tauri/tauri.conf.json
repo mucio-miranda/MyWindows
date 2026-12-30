@@ -7,7 +7,7 @@
   "app": {
     "windows": [],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost https://data-api.binance.vision https://api.open-meteo.com wss://data-stream.binance.vision",
+      "csp": "default-src 'self'; img-src 'self' blob: data: https://*.scdn.co https://*.spotifycdn.com; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost https://data-api.binance.vision https://api.open-meteo.com wss://data-stream.binance.vision",
       "dangerousDisableAssetCspModification": ["style-src"]
     }
   },

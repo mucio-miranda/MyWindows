@@ -1,5 +1,5 @@
 //! O que a ilha mostra do computador: volume, mídia, placa de vídeo e clima.
-use crate::{game, apps, config::City, dock, island::{self, set}, notes, spotify, App};
+use crate::{game, apps, config::City, dock, island::{self, set}, notes, playlist, spotify, App};
 use serde_json::{json, Value};
 use std::{mem::size_of, net::ToSocketAddrs, sync::OnceLock, thread, time::{Duration, Instant}};
 use tauri::{AppHandle, Manager, WebviewWindow};
@@ -155,7 +155,7 @@ fn channels(source: &str) -> Result<Vec<ISimpleAudioVolume>> {
 }
 
 /// Abre o Spotify minimizado, para o player da ilha funcionar sem ninguém ir até ele.
-fn wake_player() {
+pub fn wake_player() {
     if !dock::windows_of(SPOTIFY).is_empty() || session().is_ok_and(|s| source(&s).contains(SPOTIFY)) { return }
     let Some(id) = apps::named("Spotify").map(|e| e.id) else { return };
     if apps::launch(&id).is_err() { return }
@@ -382,6 +382,22 @@ pub fn press(keys: &[u16]) {
     unsafe { SendInput(&all, size_of::<INPUT>() as i32) };
 }
 
+/// O som comandado pelo agente, com ações sem ida e volta: "pausar" nunca volta a tocar.
+pub fn remote(action: &str, value: Option<f64>) -> std::result::Result<(), String> {
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    match action {
+        "tocar" => session().and_then(|s| s.TryPlayAsync()?.get()).map(drop),
+        "pausar" => session().and_then(|s| s.TryPauseAsync()?.get()).map(drop),
+        "proxima" => session().and_then(|s| s.TrySkipNextAsync()?.get()).map(drop),
+        "anterior" => session().and_then(|s| s.TrySkipPreviousAsync()?.get()).map(drop),
+        "volume" => {
+            let level = value.ok_or("Faltou o volume, de 0 a 100.")?.clamp(0.0, 100.0) as f32 / 100.0;
+            speaker().and_then(|s| unsafe { s.SetMasterVolumeLevelScalar(level, std::ptr::null())?; s.SetMute(level == 0.0, std::ptr::null()) })
+        }
+        _ => return Err("ação desconhecida".into()),
+    }.map_err(|_| "Nada está tocando agora.".into())
+}
+
 pub fn act(app: &AppHandle, name: &str, amount: i32) -> std::result::Result<(), String> {
     let done = match name {
         "volume" => speaker().and_then(|s| unsafe {
@@ -410,7 +426,7 @@ pub fn act(app: &AppHandle, name: &str, amount: i32) -> std::result::Result<(), 
             // Mostra na hora e corrige se o Spotify não obedecer.
             let (app, want) = (app.clone(), name == "like");
             set(&app, "liked", json!(want));
-            thread::spawn(move || { let now = spotify::like(want).or_else(spotify::liked); set(&app, "liked", json!(now)) });
+            thread::spawn(move || { let title = media().and_then(|m| Some(m["title"].as_str()?.to_string())).unwrap_or_default(); let now = playlist::like(&app, want, &title).or_else(|| spotify::like(want)).or_else(spotify::liked); set(&app, "liked", json!(now)) });
             Ok(())
         }
         "player-open" => { thread::spawn(wake_player); Ok(()) }
@@ -439,7 +455,7 @@ pub fn start(app: AppHandle) {
     thread::spawn(move || {
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         let (mut gpu, mut turn) = (None, 0u32);
-        let (mut before, mut open) = (None, None);
+        let (mut before, mut open, mut song) = (None, None, String::new());
         let mut sky: Option<(City, Instant)> = None;
         let handle = app.clone();
         thread::spawn(move || { apps::list(); set(&handle, "player", json!(apps::named("Spotify").map(|e| e.id))) });
@@ -474,9 +490,17 @@ pub fn start(app: AppHandle) {
                 before = now;
             } else { before = None }
             if on("volume") || controls { volume(&app) }
-            if on("media") || controls || open.as_deref() == Some("media") { set(&app, "media", media().unwrap_or(Value::Null)) }
-            if open.as_deref() == Some("media") && (opened || turn % 2 == 0) {
-                if let Some(now) = spotify::liked() { set(&app, "liked", json!(now)) }
+            let player = open.as_deref() == Some("media");
+            if on("media") || controls || player {
+                let now = media().unwrap_or(Value::Null);
+                let title = now["title"].as_str().unwrap_or("").to_string();
+                // O coração da música anterior não vale para a nova.
+                if title != song { song = title; set(&app, "liked", Value::Null) }
+                let ours = now.is_null() || now["spotify"] == true;
+                set(&app, "media", now);
+                if player && ours && !playlist::tend(&app, &song, opened) && (opened || turn % 2 == 0) {
+                    if let Some(now) = spotify::liked() { set(&app, "liked", json!(now)) }
+                }
             }
             if (on("gpu") || usage) && turn % 2 == 0 {
                 let g = gpu.get_or_insert_with(Gpu::new);

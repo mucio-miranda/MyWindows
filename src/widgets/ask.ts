@@ -112,7 +112,7 @@ export const ask: Widget = {
   start(fn) {
     changed = fn
     getCurrentWindow().listen<Parameters<typeof heard>[0]>('voice', e => heard(e.payload))
-    getCurrentWindow().listen('talk', talk)
+    getCurrentWindow().listen('talk', () => { if (hearing) voiceStop(false); else talk() })
     getCurrentWindow().listen<Step>('ask', ({ payload: step }) => {
       const turn = turns[turns.length - 1]
       if (!busy || !turn) return

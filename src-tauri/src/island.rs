@@ -1,6 +1,6 @@
 //! A ilha no topo da tela: uma cápsula de vidro com o mascote do Claude e alguns atalhos,
 //! e a conversa que abre embaixo dela. Recolhe para só o mascote quando um app chega perto.
-use crate::{game, dock, notch::{self, Fit}, spot, system, widgets, App};
+use crate::{game, dock, notch::{self, Fit}, pet::{self, PET}, spot, system, widgets, App};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{sync::{atomic::{AtomicBool, Ordering}, Mutex, OnceLock}, thread, time::{Duration, Instant}};
@@ -61,7 +61,7 @@ static STATE: Mutex<Value> = Mutex::new(Value::Null);
 static SHEET_CLOSED: Mutex<Option<Instant>> = Mutex::new(None);
 
 pub fn own(label: &str) -> bool {
-    label == ISLAND || label == AGENT || label == SHEET
+    [ISLAND, AGENT, SHEET, PET].contains(&label)
 }
 
 /// Guarda um dado da ilha e avisa a tela só quando ele muda.
@@ -75,6 +75,8 @@ pub fn set(app: &AppHandle, key: &str, value: Value) {
     let _ = app.emit_to(SHEET, "island", &change);
     let _ = app.emit_to(ISLAND, "island", change);
 }
+
+pub fn state(key: &str) -> Value { STATE.lock().unwrap()[key].clone() }
 
 /// Encaixe no topo do app que está por cima, quando há um.
 static FIT: Mutex<Option<Fit>> = Mutex::new(None);
@@ -133,8 +135,17 @@ fn adapt(app: &AppHandle, window: &WebviewWindow, m: spot::Monitor, screen: RECT
 /// Conta ao mascote o que a conversa está fazendo.
 pub fn mood(app: &AppHandle, label: &str, mood: &str) {
     if label == AGENT {
-        let _ = app.emit_to(ISLAND, "mood", mood);
+        *MOOD.lock().unwrap() = if mood == "done" { "idle" } else { mood }.into();
+        faces(app, "mood", json!(mood));
     }
+}
+static MOOD: Mutex<String> = Mutex::new(String::new());
+
+pub fn feeling() -> String { Some(MOOD.lock().unwrap().clone()).filter(|m| !m.is_empty()).unwrap_or("idle".into()) }
+
+/// O mascote é o mesmo na ilha e fora dela: os dois ouvem tudo.
+pub fn faces(app: &AppHandle, event: &str, value: Value) {
+    for label in [ISLAND, PET] { let _ = app.emit_to(label, event, value.clone()); }
 }
 
 fn on_screen(a: Area, origin: PhysicalPosition<i32>, k: f64, pad: f64) -> RECT {
@@ -395,6 +406,7 @@ pub fn start(app: AppHandle) {
         let (mut known, mut screens, mut side) = (None, Vec::new(), square(&app));
         loop {
             thread::sleep(Duration::from_millis(50));
+            let over = pet::tick(&app);
             if game::asleep(ISLAND) { thread::sleep(Duration::from_millis(200)); continue }
             let window = if enabled(&app) { app.get_webview_window(ISLAND) } else { None };
             // Sem a primeira forma, a tela da ilha ainda está carregando.
@@ -427,12 +439,13 @@ pub fn start(app: AppHandle) {
             }
             turn = turn.wrapping_add(1);
             let mut p = POINT::default();
-            if !shown || unsafe { GetCursorPos(&mut p) }.is_err() { continue }
+            if unsafe { GetCursorPos(&mut p) }.is_err() { continue }
+            if !shown { if pet::out() && !over { click_away(&app, p, &mut armed) } continue }
             let r = on_screen(shape.now, origin, k, 0.0);
             let hover = p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom;
             set(&app, "hover", json!(hover));
             // Na ilha quem decide é o botão clicado.
-            if hover { armed = false } else { click_away(&app, p, &mut armed) }
+            if hover || over { armed = false } else { click_away(&app, p, &mut armed) }
             let next = gaze(p.x - origin.x - (shape.face.0 * k) as i32, p.y - origin.y - (shape.face.1 * k) as i32);
             if next != look {
                 look = next;
@@ -443,7 +456,7 @@ pub fn start(app: AppHandle) {
 }
 
 /// Para onde os olhos apontam, de -20 a 20 em cada eixo. Perto do mascote o olhar é mais sutil.
-fn gaze(dx: i32, dy: i32) -> (i32, i32) {
+pub fn gaze(dx: i32, dy: i32) -> (i32, i32) {
     let far = (dx as f64).hypot(dy as f64).max(1.0);
     let reach = (far / 90.0).min(1.0) * 20.0;
     ((dx as f64 / far * reach).round() as i32, (dy as f64 / far * reach).round() as i32)
@@ -478,32 +491,48 @@ unsafe extern "system" fn bare(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM, _
     }
 }
 
+pub fn strip(w: &WebviewWindow) {
+    let own = w.clone();
+    let _ = w.run_on_main_thread(move || if let Ok(h) = own.hwnd() { let _ = unsafe { SetWindowSubclass(HWND(h.0 as _), Some(bare), 1, 0) }; });
+}
+
 /// A conversa só ocupa memória depois do primeiro clique.
 fn open(app: &AppHandle) {
     if sheet().is_some() { sheet_close(app) }
     if app.get_webview_window(AGENT).is_none() { widgets::hidden(app, AGENT, AGENT_SIZE) }
     let Some(window) = app.get_webview_window(AGENT) else { return };
+    seat(app, &window);
+    if let Ok(hwnd) = window.hwnd() { show(HWND(hwnd.0 as _), true, false) }
+    let _ = window.set_focus();
+    faces(app, "open", json!(true));
+}
+
+/// Põe a conversa ao lado do mascote solto ou junto da ilha.
+fn seat(app: &AppHandle, window: &WebviewWindow) {
     if let (Some(island), Ok(size)) = (app.get_webview_window(ISLAND), window.outer_size()) {
+        if let Some(at) = pet::seat(size) { let _ = window.set_position(at); return }
         if let (Some((_, y, _, h)), Ok(p), Ok(s)) = (area(&island), island.outer_position(), island.outer_size()) {
             let k = island.scale_factor().unwrap_or(1.0);
             let at = square(app).then(|| flank(app, &island)).flatten().map(|(edge, right, y)| beside(&island, edge, right, y, size));
             let _ = window.set_position(at.unwrap_or_else(|| PhysicalPosition::new(inside(&island, p.x + s.width as i32 / 2, size.width as i32), y + h - (6.0 * k) as i32)));
         }
     }
-    if let Ok(hwnd) = window.hwnd() { show(HWND(hwnd.0 as _), true, false) }
-    let _ = window.set_focus();
-    let _ = app.emit_to(ISLAND, "open", true);
+}
+
+/// O mascote mudou de lugar: a conversa aberta vai junto.
+pub fn follow(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(AGENT).filter(|w| w.is_visible().unwrap_or(false)) { seat(app, &w) }
 }
 
 pub fn hide(app: &AppHandle) {
     if let Some(Ok(hwnd)) = app.get_webview_window(AGENT).map(|w| w.hwnd()) { show(HWND(hwnd.0 as _), false, false) }
-    let _ = app.emit_to(ISLAND, "open", false);
+    faces(app, "open", json!(false));
 }
 
 /// Clique no mascote abre ou recolhe a conversa; com `talk`, já começa ouvindo.
 #[tauri::command]
 pub async fn agent_open(window: WebviewWindow, talk: bool) -> Result<(), String> {
-    if window.label() != ISLAND { return Err("indisponível nesta janela".into()) }
+    if ![ISLAND, PET].contains(&window.label()) { return Err("indisponível nesta janela".into()) }
     let app = window.app_handle();
     let visible = app.get_webview_window(AGENT).is_some_and(|w| w.is_visible().unwrap_or(false));
     if visible && !talk { hide(app); return Ok(()) }
@@ -523,11 +552,9 @@ pub fn sync(app: &AppHandle) {
     if on && app.get_webview_window(ISLAND).is_none() {
         *SHAPE.lock().unwrap() = None;
         widgets::hidden(app, ISLAND, SIZE);
-        if let Some(w) = app.get_webview_window(ISLAND) {
-            let island = w.clone();
-            let _ = w.run_on_main_thread(move || if let Ok(h) = island.hwnd() { let _ = unsafe { SetWindowSubclass(HWND(h.0 as _), Some(bare), 1, 0) }; });
-        }
+        if let Some(w) = app.get_webview_window(ISLAND) { strip(&w) }
     }
+    pet::sync(app, on);
     if !on {
         for w in [ISLAND, AGENT, SHEET].iter().filter_map(|l| app.get_webview_window(l)) { let _ = w.destroy(); }
     }

@@ -69,12 +69,14 @@ pub struct Island {
     pub seen: i64,
     pub cleared: i64,
     pub spot: Spot,
+    /// Centro do mascote, em pixels, quando ele está fora da ilha.
+    pub out: Option<[i32; 2]>,
 }
 
 impl Default for Island {
     fn default() -> Self {
         let items = ["volume", "media", "clock", "start", "bell", "controls", "weather", "gpu"].map(String::from).to_vec();
-        Self { enabled: false, design: "pill".into(), mode: "fit".into(), items, material: None, city: None, win_key: true, seen: 0, cleared: 0, spot: Spot::default() }
+        Self { enabled: false, design: "pill".into(), mode: "fit".into(), items, material: None, city: None, win_key: true, seen: 0, cleared: 0, spot: Spot::default(), out: None }
     }
 }
 

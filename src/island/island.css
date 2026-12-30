@@ -35,11 +35,34 @@
 .mascot[data-mood="thinking"] .leg { animation: step .36s steps(2, jump-none) infinite alternate; }
 .mascot[data-mood="thinking"] .leg.b { animation-direction: alternate-reverse; }
 .mascot[data-mood="talking"] .body { animation: step .5s ease-in-out infinite alternate; }
-.mascot[data-mood="listening"] .halo { opacity: .4; }
+/* Gravando: o anel cresce com a voz, uma onda sai dele e o ponto vermelho fica aceso. */
+.mascot svg { overflow: visible; }
+.mascot .air, .mascot .rec { opacity: 0; transition: opacity .18s; }
+.mascot .air circle { r: 7.3px; fill: none; stroke: #ff3b30; stroke-width: .6; }
+.mascot .rec { fill: #ff3b30; stroke: #fff; stroke-width: .6; }
+.mascot[data-mood="listening"]:not(.away) :is(.air, .rec) { opacity: 1; }
+.mascot[data-mood="listening"] .ring { stroke-width: calc(.45px + var(--level, 0) * .9px); transition: stroke-width .08s; }
+.mascot[data-mood="listening"] .wave { animation: wave 1.5s cubic-bezier(.2, .6, .4, 1) infinite; }
+.mascot[data-mood="listening"] .rec { animation: rec 1.5s ease-in-out infinite; }
+.is-pet .mascot .air circle { r: 9.6px; } .is-pet .mascot .rec { cx: 6.8px; cy: -6.8px; }
+@keyframes wave { from { transform: scale(.86); opacity: .9; } to { transform: scale(1.16); opacity: 0; } }
+@keyframes rec { 50% { opacity: .6; } }
 .mascot[data-mood="listening"] .arm { transform: translateY(-2px); }
 .mascot[data-mood="listening"] .body { transform: scale(calc(1 + var(--level, 0) * .22)); transition-duration: .08s; }
+/* Fora de casa, fica a silhueta; com ele por perto, a porta acende. */
+.mascot.away .body { opacity: .22; fill: currentColor; } .mascot.away .eyes, .mascot.away .news { opacity: 0; }
+.mascot.away:hover .body { opacity: .45; }
+.mascot.near .halo { opacity: .45; }
+.is-pet, .is-pet body { background: none; overflow: hidden; }
+.is-pet .mascot { left: 6px; top: 6px; width: 80px; height: 80px; filter: drop-shadow(0 3px 5px rgb(0 0 0 / .35)); touch-action: none; }
+.is-pet .mascot svg { width: 80px; height: 80px; }
+.is-pet .mascot { animation: land .32s cubic-bezier(.2, 1.4, .4, 1); }
+.mascot.held { cursor: grabbing; }
+.mascot.held .body { transform: translateY(-1px); } .mascot.held .arm { transform: translateY(-2px); }
+.mascot.held .leg { animation: step .22s ease-in-out infinite alternate; } .mascot.held .leg.b { animation-direction: alternate-reverse; }
+@keyframes land { from { transform: scale(.5); } }
 @keyframes step { to { transform: translateY(-1px); } }
-@media (prefers-reduced-motion: reduce) { .is-island * { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { :is(.is-island, .is-pet) * { animation: none !important; transition: none !important; } }
 
 /* Encaixada no topo de um app: da altura da barra de título dele */
 .fit .items { height: 30px; padding: 0 5px; }

@@ -11,7 +11,7 @@ import './island.css'
 
 /** `lift` vai de 0, encostada na borda da tela, a 1, solta. `fx` e `fy` são o centro do mascote. */
 interface Box { x: number; y: number; w: number; h: number; r: number; fx: number; fy: number; lift: number }
-interface State extends Data { covered?: boolean; full?: boolean; hover?: boolean; sheet?: string | null; room?: number; right?: boolean }
+interface State extends Data { covered?: boolean; full?: boolean; hover?: boolean; sheet?: string | null; room?: number; right?: boolean; out?: boolean; near?: boolean }
 
 /** Folga para a sombra. Recolhida, a cápsula encosta no topo e só a parte de baixo aparece. */
 const PAD = 14, TOP = 8, HEIGHT = 40, NOTCH = { w: 46, h: 28 }, TUCK = 20
@@ -109,7 +109,7 @@ function settle() {
 }
 
 const shown = ['', '']
-let hold: { x: number; y: number } | null = null, carried = false
+let hold: { x: number; y: number; pet: boolean } | null = null, carried = false
 function render() {
   // Com o botão pressionado nada é refeito, senão o clique se perde.
   if (hold) return
@@ -158,17 +158,20 @@ card.addEventListener('wheel', e => {
 }, { passive: true })
 addEventListener('contextmenu', e => { e.preventDefault(); invoke('sheet_open', { view: 'settings', x: innerWidth / 2 }) })
 wake(face)
+const TIP = face.title
 
-/** Arrastar qualquer ponto da ilha, mesmo em cima de um item, leva ela para outro lugar. */
-card.addEventListener('pointerdown', e => { carried = false; if (!e.button) hold = { x: e.clientX, y: e.clientY } })
+/** Arrastar qualquer ponto da ilha, mesmo em cima de um item, leva ela para outro lugar. O mascote sai dela. */
+card.addEventListener('pointerdown', e => { carried = false; if (!e.button) hold = { x: e.clientX, y: e.clientY, pet: !state.out && face.contains(e.target as Node) } })
 const drop = () => { if (hold) { hold = null; setTimeout(render) } }
 addEventListener('pointermove', e => {
   if (!hold) return
   if (!e.buttons) return drop()
   if (Math.hypot(e.clientX - hold.x, e.clientY - hold.y) < 7) return
+  const { pet } = hold
   hold = null
   carried = true
-  invoke('drag_spot')
+  if (pet) invoke('pet_grab', { unread: face.classList.contains('unread'), grip: [0, 0] })
+  else invoke('drag_spot')
 })
 addEventListener('pointerup', drop)
 addEventListener('pointercancel', drop)
@@ -198,10 +201,19 @@ async function loadLogo(id: string) {
   } catch (e) { console.warn('ícone do Spotify', e) }
 }
 
+/** Se ele está em casa ou solto na tela. */
+function lodge() {
+  face.classList.toggle('away', !!state.out)
+  face.classList.toggle('near', !!state.near)
+  const name = state.out ? 'Chamar o Sherex de volta' : 'Falar com o Sherex'
+  if (face.ariaLabel !== name) { face.ariaLabel = name; face.title = state.out ? name : TIP }
+}
+
 function take(change: State) {
   if (change.player) loadLogo(change.player)
   state = { ...state, ...change }
   root.classList.toggle('left', square() && state.right === false)
+  lodge()
   if (change.hover !== undefined) hover(change.hover)
   if (change.covered !== undefined || change.full !== undefined) wakeUp()
   render()
@@ -252,6 +264,7 @@ listen('wallpaper', refresh)
 win.listen<State>('island', e => take(e.payload))
 state = await invoke<State | null>('island_state') ?? {}
 state.hover = false
+lodge()
 if (state.player) loadLogo(state.player)
 config = await getConfig()
 await document.fonts.ready
